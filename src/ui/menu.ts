@@ -1,7 +1,15 @@
-import { Menu, MenuItem, type App, type TFile } from 'obsidian';
+import { Menu, MenuItem, type TFile } from 'obsidian';
 import { type TreeNode } from '../core/tree';
-import { IconModal } from './IconModal';
+import type { NoteRef } from '../core/notes';
 import { SORT_IDS, sortLabel, sortGroup, type SortId } from '../core/sorting';
+import {
+    getAvailableActions,
+    performMenuAction,
+    type Env,
+    type Selection,
+} from '../actions/selection';
+import type { ActionMenuItem } from '../actions/actionTypes';
+import { UiSection, UiTarget } from '../actions/selection';
 
 export type SubmenuItem = MenuItem & { setSubmenu(): Menu };
 export interface SortTarget {
@@ -37,22 +45,65 @@ function addSortItems(
     }
 }
 
+function sortMenuItems(
+    current: SortId | undefined,
+    onSelect: (id: SortId) => void,
+): ActionMenuItem[] {
+    const entries: ActionMenuItem[] = [];
+    let previous: string | undefined;
+    for (const id of SORT_IDS) {
+        const group = sortGroup(id);
+        if (previous !== undefined && group !== previous)
+            entries.push({ separator: true, run: () => undefined });
+        previous = group;
+        entries.push({
+            title: sortLabel(id),
+            checked: id === current,
+            run: () => onSelect(id),
+        });
+    }
+    return entries;
+}
+
+export function targetSortMenuItems(
+    target: SortTarget,
+    controls: SortControls,
+): ActionMenuItem[] {
+    return [
+        {
+            title: 'Use default',
+            checked: target.current === undefined,
+            run: () => controls.setOverride(target.id, undefined),
+        },
+        { separator: true, run: () => undefined },
+        ...sortMenuItems(target.current, (id) =>
+            controls.setOverride(target.id, id),
+        ),
+    ];
+}
+
+function addMenuItems(menu: Menu, entries: ActionMenuItem[]): void {
+    for (const entry of entries) {
+        if (entry.separator) {
+            menu.addSeparator();
+            continue;
+        }
+        menu.addItem((item) => {
+            if (entry.title) item.setTitle(entry.title);
+            if (entry.icon) item.setIcon(entry.icon);
+            if (entry.checked !== undefined) item.setChecked(entry.checked);
+            item.onClick(() => void entry.run());
+        });
+    }
+}
+
 export function addTargetSortItems(
     item: MenuItem,
     target: SortTarget,
     controls: SortControls,
 ): void {
     const sub = (item as SubmenuItem).setSubmenu();
-    sub.addItem((i) =>
-        i
-            .setTitle('Use default')
-            .setChecked(target.current === undefined)
-            .onClick(() => controls.setOverride(target.id, undefined)),
-    );
-    sub.addSeparator();
-    addSortItems(sub, target.current, (id) =>
-        controls.setOverride(target.id, id),
-    );
+    addMenuItems(sub, targetSortMenuItems(target, controls));
 }
 
 export function showSortMenu(
@@ -84,45 +135,70 @@ export function showSortMenu(
     menu.showAtPosition({ x: rect.left, y: rect.bottom });
 }
 
-export function showMenu(
-    app: App,
-    node: TreeNode,
+export function showGroupSortMenu(
     event: MouseEvent,
-    addChild: (parent: TFile | null) => void,
-    sort: SortControls,
+    groupId: string,
+    controls: SortControls,
+): void {
+    const target = controls.targets().find((item) => item.id === groupId);
+    if (!target) return;
+    const menu = new Menu();
+    menu.addItem((item) =>
+        item
+            .setTitle('Use default')
+            .setChecked(target.current === undefined)
+            .onClick(() => controls.setOverride(target.id, undefined)),
+    );
+    menu.addSeparator();
+    addSortItems(menu, target.current, (id) =>
+        controls.setOverride(target.id, id),
+    );
+    menu.showAtMouseEvent(event);
+}
+
+export function showMenu(
+    node: TreeNode,
+    parent: TFile | null,
+    event: MouseEvent,
+    groupId: string,
+    env: Env,
+    selectedNotes: { key: string; note: NoteRef }[],
 ): void {
     const menu = new Menu();
+    const rangeSelection =
+        node.kind === 'file' &&
+        selectedNotes.length > 1 &&
+        selectedNotes.some((entry) => entry.key === node.key);
+    const selection: Selection = rangeSelection
+        ? { kind: UiTarget.Notes, notes: selectedNotes.map((entry) => entry.note) }
+        : node.kind === 'group'
+          ? { kind: UiTarget.Group, groupId: node.group.id }
+          : {
+                kind: UiTarget.Note,
+                note: { file: node.file, parent, groupId },
+            };
+    const actions = getAvailableActions(selection, env);
+    let previousSection: UiSection | undefined;
 
-    if (node.kind === 'group') {
-        if (node.group.id === 'vault') {
-            menu.addItem((item) =>
-                item
-                    .setTitle('Add new note')
-                    .setIcon('plus')
-                    .onClick(() => addChild(null)),
-            );
-        }
-        const target = sort.targets().find((t) => t.id === node.group.id);
-        if (target) {
-            menu.addItem((item) => {
-                item.setTitle('Change sort method').setIcon('arrow-up-down');
-                addTargetSortItems(item, target, sort);
+    for (const { id, definition } of actions) {
+        if (
+            previousSection !== undefined &&
+            previousSection !== definition.section
+        )
+            menu.addSeparator();
+        previousSection = definition.section;
+        menu.addItem((item) => {
+            item.setTitle(definition.title).setIcon(definition.icon);
+            if (definition.warning) item.setWarning(true);
+            if (definition.submenu) {
+                const submenu = (item as SubmenuItem).setSubmenu();
+                addMenuItems(submenu, definition.submenu(selection, env));
+                return;
+            }
+            item.onClick(() => {
+                void performMenuAction(id, selection, env);
             });
-        }
-    } else {
-        const file = node.file;
-        menu.addItem((item) =>
-            item
-                .setTitle('Add new note')
-                .setIcon('plus')
-                .onClick(() => addChild(file)),
-        );
-        menu.addItem((item) =>
-            item
-                .setTitle('Manage icon')
-                .setIcon('image')
-                .onClick(() => new IconModal(app, file).open()),
-        );
+        });
     }
 
     menu.showAtMouseEvent(event);

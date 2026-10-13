@@ -9,14 +9,15 @@ import {
     setIcon,
 } from 'obsidian';
 import { frontmatterIcon } from './icons';
+import { noteActionNotice } from '../actions/notices';
 
 const CHUNK = 200;
 const PREFIX = 'lucide-';
 
 export class IconModal extends Modal {
     private readonly all: string[];
-    private readonly current: string | null;
-    private selected: string | null;
+    private readonly current: string | null | undefined;
+    private selected: string | null | undefined;
     private filtered: string[] = [];
     private rendered = 0;
     private gridEl!: HTMLElement;
@@ -26,14 +27,18 @@ export class IconModal extends Modal {
 
     constructor(
         app: App,
-        private readonly file: TFile,
+        private readonly files: TFile[],
+        private readonly adjustSelection?: () => void,
     ) {
         super(app);
         this.all = getIconIds()
             .filter((id) => id.startsWith(PREFIX))
             .map((id) => id.slice(PREFIX.length))
             .sort();
-        this.current = frontmatterIcon(app, file);
+        const icons = files.map((file) => frontmatterIcon(app, file));
+        this.current = icons.every((icon) => icon === icons[0])
+            ? (icons[0] ?? null)
+            : undefined;
         this.selected = this.current;
     }
 
@@ -44,7 +49,12 @@ export class IconModal extends Modal {
         this.titleIconEl = titleEl.createSpan({
             cls: 'note-tree-icon-title-icon',
         });
-        titleEl.createSpan({ text: this.file.basename });
+        titleEl.createSpan({
+            text:
+                this.files.length === 1
+                    ? this.files[0]!.basename
+                    : `${this.files.length} notes`,
+        });
         this.updateTitle();
         contentEl.addClass('note-tree-icon-modal');
 
@@ -72,6 +82,12 @@ export class IconModal extends Modal {
             .setWarning()
             .onClick(() => this.select(null));
 
+        if (this.adjustSelection) {
+            new ButtonComponent(footer)
+                .setButtonText('Adjust selection')
+                .onClick(this.adjustSelection);
+        }
+
         footer.createDiv({ cls: 'note-tree-icon-spacer' });
 
         new ButtonComponent(footer)
@@ -81,7 +97,10 @@ export class IconModal extends Modal {
         this.applyBtn = new ButtonComponent(footer)
             .setButtonText('Apply')
             .setCta()
-            .onClick(() => void this.save(this.selected));
+            .onClick(() => {
+                if (this.selected !== undefined)
+                    void this.save(this.selected);
+            });
         this.updateApply();
 
         this.filter('');
@@ -133,13 +152,17 @@ export class IconModal extends Modal {
 
     private updateTitle() {
         this.titleIconEl.empty();
-        this.titleIconEl.toggle(this.selected !== null);
+        this.titleIconEl.toggle(this.selected != null);
         if (this.selected) setIcon(this.titleIconEl, this.selected);
     }
 
     private updateApply() {
-        this.applyBtn.setDisabled(this.selected === this.current);
-        this.removeBtn.setDisabled(this.selected === null);
+        this.applyBtn.setDisabled(
+            this.selected === undefined || this.selected === this.current,
+        );
+        this.removeBtn.setDisabled(
+            this.selected === null || this.selected === undefined,
+        );
     }
 
     private revealCurrent() {
@@ -154,12 +177,20 @@ export class IconModal extends Modal {
 
     private async save(icon: string | null) {
         try {
-            await this.app.fileManager.processFrontMatter(
-                this.file,
-                (fm: Record<string, unknown>) => {
-                    if (icon === null) delete fm.icon;
-                    else fm.icon = icon;
-                },
+            for (const file of this.files) {
+                await this.app.fileManager.processFrontMatter(
+                    file,
+                    (fm: Record<string, unknown>) => {
+                        if (icon === null) delete fm.icon;
+                        else fm.icon = icon;
+                    },
+                );
+            }
+            new Notice(
+                noteActionNotice(
+                    'Icon updated for',
+                    this.files.map((file) => file.path),
+                ),
             );
             this.close();
         } catch (error) {

@@ -1,7 +1,26 @@
 import { App, getAllTags, type TFile } from 'obsidian';
-import { TreeGroup, type GroupSet } from './tree';
 import { getComparator } from './sorting';
 import type { CustomGroupSettings, NoteHierarchySettings } from '../settings';
+import { SortType, SORT_OPTIONS } from './sorting';
+
+export class TreeGroup {
+    constructor(
+        public readonly id: string,
+        public readonly label: string,
+        public readonly icon: string | null = null,
+        public readonly filter: (file: TFile, app: App) => boolean = () => true,
+        public readonly compare: (a: TFile, b: TFile) => number = SORT_OPTIONS[
+            SortType.ModifiedDesc
+        ].compare,
+    ) {}
+}
+
+export interface GroupSet {
+    vault: TreeGroup;
+    orphans: TreeGroup;
+    custom: TreeGroup[];
+}
+
 
 function normalizeTag(tag: string): string {
     const trimmed = tag.trim();

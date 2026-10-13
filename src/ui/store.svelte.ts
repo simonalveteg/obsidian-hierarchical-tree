@@ -1,4 +1,5 @@
 import type { TFile } from 'obsidian';
+import type { NoteRef } from '../core/notes';
 import type { TreeNode } from '../core/tree';
 import { SvelteSet } from 'svelte/reactivity';
 
@@ -7,13 +8,74 @@ export class TreeStore {
     roots = $state.raw<TreeNode[]>([]);
     selectedPath = $state<string | null>(null);
     selectedKey = $state<string | null>(null);
+    selectedNotes = $state.raw<{ key: string; note: NoteRef }[]>([]);
+    private selectionAnchorKey: string | null = null;
+    private selectionGroupId: string | null = null;
     focusedKey = $state<string | null>(null);
     expanded = new SvelteSet<string>();
-    dragging = $state.raw<{ file: TFile; parent: TFile | null } | null>(null);
+    dragging = $state.raw<{
+        notes: NoteRef[];
+        primary: NoteRef;
+    } | null>(null);
+
+    selectNote(key: string, note: NoteRef): void {
+        this.selectedPath = note.file.path;
+        this.selectedKey = key;
+        this.selectedNotes = [{ key, note }];
+        this.selectionAnchorKey = key;
+        this.selectionGroupId = note.groupId;
+    }
+
+    selectRange(targetKey: string, groupId: string): void {
+        const root = this.roots.find(
+            (node) => node.kind === 'group' && node.group.id === groupId,
+        );
+        if (!root || root.kind !== 'group') return;
+
+        const visibleNotes: { key: string; note: NoteRef }[] = [];
+        const visit = (node: TreeNode, parent: TFile | null) => {
+            if (node.kind === 'group') {
+                for (const child of node.children) visit(child, parent);
+                return;
+            }
+
+            visibleNotes.push({
+                key: node.key,
+                note: { file: node.file, parent, groupId },
+            });
+            if (this.expanded.has(node.key)) {
+                for (const child of node.children) visit(child, node.file);
+            }
+        };
+        visit(root, null);
+
+        const targetIndex = visibleNotes.findIndex(
+            (entry) => entry.key === targetKey,
+        );
+        if (targetIndex < 0) return;
+        const anchorIndex =
+            this.selectionGroupId === groupId
+                ? visibleNotes.findIndex(
+                      (entry) => entry.key === this.selectionAnchorKey,
+                  )
+                : -1;
+        const start = anchorIndex < 0 ? targetIndex : Math.min(anchorIndex, targetIndex);
+        const end = anchorIndex < 0 ? targetIndex : Math.max(anchorIndex, targetIndex);
+
+        this.selectedNotes = visibleNotes.slice(start, end + 1);
+        this.selectedPath = visibleNotes[targetIndex]!.note.file.path;
+        this.selectedKey = targetKey;
+        this.focusedKey = targetKey;
+        if (anchorIndex < 0) {
+            this.selectionAnchorKey = targetKey;
+            this.selectionGroupId = groupId;
+        }
+    }
 
     reveal(path: string): void {
         this.selectedPath = path || null;
         this.selectedKey = null;
+        this.selectedNotes = [];
         const focusedRoot = this.roots.find(
             (root) =>
                 root.kind === 'group' &&
@@ -45,7 +107,17 @@ export class TreeStore {
             ? findMatches(focusedRoot, [])
             : [];
         const match = focusedMatch ?? focusedMatches[0] ?? matches[0];
-        if (match) this.selectedKey = match.node.key;
+        if (match) {
+            this.selectedKey = match.node.key;
+            const root = this.roots.find(
+                (candidate) =>
+                    candidate.kind === 'group' &&
+                    match.node.key.startsWith(`${candidate.key}/`),
+            );
+            this.selectionAnchorKey = match.node.key;
+            this.selectionGroupId =
+                root?.kind === 'group' ? root.group.id : null;
+        }
         for (const found of matches) {
             for (const key of found.ancestors) this.expanded.add(key);
         }

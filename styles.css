@@ -27,6 +27,55 @@
     padding: 0 var(--size-4-2) var(--size-4-2);
 }
 
+.note-tree-folder-move-preview {
+    display: flex;
+    align-items: center;
+    gap: var(--size-4-2);
+    min-width: 0;
+    margin-block: var(--size-4-3);
+}
+
+.note-tree-folder-move-path {
+    flex: 1 1 0;
+    display: flex;
+    align-items: center;
+    gap: var(--size-2-2);
+    min-width: 0;
+    overflow: hidden;
+    padding: var(--size-4-2) var(--size-4-3);
+    border-radius: var(--radius-s);
+    background-color: var(--background-modifier-hover);
+    color: var(--text-muted);
+    font-size: var(--font-ui-small);
+    cursor: default;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.note-tree-folder-move-icon {
+    flex: none;
+    display: flex;
+    color: var(--text-accent);
+}
+
+.note-tree-folder-move-icon svg {
+    width: var(--icon-xs);
+    height: var(--icon-xs);
+}
+
+.note-tree-folder-move-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.note-tree-folder-move-arrow {
+    flex: none;
+    color: var(--text-muted);
+    font-size: var(--font-ui-large);
+}
+
 .note-tree-row {
     --row-h: 28px;
     --row-bg: transparent;
@@ -167,6 +216,198 @@
     display: flex;
     gap: var(--size-4-2);
     align-items: center;
+}
+
+.note-tree-selection-dialog {
+    width: min(560px, calc(100vw - 32px));
+}
+
+.note-tree-selection-modal {
+    display: flex;
+    flex-direction: column;
+    gap: var(--size-4-2);
+}
+
+.note-tree-selection-count {
+    color: var(--text-muted);
+    font-size: var(--font-ui-small);
+    margin-inline-end: auto;
+}
+
+.note-tree-selection-search {
+    width: 100%;
+}
+
+.note-tree-include-descendants {
+    display: flex;
+    align-items: center;
+    gap: var(--size-4-2);
+    width: fit-content;
+    color: var(--text-muted);
+    font-size: var(--font-ui-small);
+    cursor: pointer;
+}
+
+.note-tree-selection-list {
+    display: flex;
+    flex-direction: column;
+    max-height: min(52vh, 480px);
+    min-height: 120px;
+    overflow: auto;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-s);
+    padding: var(--size-2-1);
+}
+
+.note-tree-selection-row {
+    display: flex;
+    align-items: center;
+    gap: var(--size-2-2);
+    min-width: 0;
+    border-radius: var(--radius-s);
+}
+
+.note-tree-selection-row:hover {
+    background: var(--background-modifier-hover);
+}
+
+.note-tree-selection-label {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--size-4-2);
+    min-width: 0;
+    padding-block: var(--size-2-2);
+    padding-inline-end: var(--size-2-3);
+    cursor: pointer;
+}
+
+.note-tree-branch-toggle,
+.note-tree-branch-spacer {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+}
+
+.note-tree-branch-spacer {
+    visibility: hidden;
+}
+
+.note-tree-selection-label input:focus-visible {
+    outline: none;
+}
+
+.note-tree-selection-modal.note-tree-selection-keyboard-navigation
+    .note-tree-selection-label input:focus-visible {
+    outline: 2px solid var(--interactive-accent);
+    outline-offset: 2px;
+}
+
+.note-tree-selection-label input {
+    flex: none;
+}
+
+.note-tree-selection-details {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.note-tree-selection-name,
+.note-tree-selection-path {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.note-tree-selection-name {
+    color: var(--text-normal);
+}
+
+.note-tree-selection-path {
+    color: var(--text-muted);
+    font-size: var(--font-ui-smaller);
+}
+
+.note-tree-selection-empty {
+    color: var(--text-muted);
+    padding: var(--size-4-3);
+    text-align: center;
+}
+
+.note-tree-folder-search {
+    width: 100%;
+}
+
+.note-tree-folder-list {
+    display: flex;
+    flex-direction: column;
+    max-height: min(52vh, 480px);
+    min-width: min(420px, 70vw);
+    overflow: auto;
+    padding: var(--size-2-1) 0;
+}
+
+.note-tree-folder-row {
+    display: flex;
+    align-items: center;
+    gap: var(--size-2-2);
+    min-width: 0;
+    border-radius: var(--radius-s);
+}
+
+.note-tree-folder-row:hover {
+    background: var(--background-modifier-hover);
+}
+
+.note-tree-folder-toggle,
+.note-tree-folder-spacer {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+}
+
+.note-tree-folder-spacer {
+    visibility: hidden;
+}
+
+.note-tree-folder-option {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--size-4-2);
+    min-width: 0;
+    padding: var(--size-2-2);
+    text-align: start;
+    box-shadow: none;
+}
+
+.note-tree-folder-option.is-selected {
+    background: var(--background-modifier-active-hover);
+    color: var(--text-normal);
+    outline: 1px solid var(--interactive-accent);
+    outline-offset: -1px;
+}
+
+.note-tree-folder-icon {
+    display: flex;
+    flex: none;
+    color: var(--text-muted);
+}
+
+.note-tree-folder-empty {
+    color: var(--text-muted);
+    padding: var(--size-4-3);
+    text-align: center;
 }
 
 .note-tree-icon-spacer {

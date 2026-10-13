@@ -1,24 +1,6 @@
 import type { App, TFile } from 'obsidian';
-import type { ParentIndex } from './parents';
-import { SortType, SORT_OPTIONS } from './sorting';
-
-export class TreeGroup {
-    constructor(
-        public readonly id: string,
-        public readonly label: string,
-        public readonly icon: string | null = null,
-        public readonly filter: (file: TFile, app: App) => boolean = () => true,
-        public readonly compare: (a: TFile, b: TFile) => number = SORT_OPTIONS[
-            SortType.ModifiedDesc
-        ].compare,
-    ) {}
-}
-
-export interface GroupSet {
-    vault: TreeGroup;
-    orphans: TreeGroup;
-    custom: TreeGroup[];
-}
+import type { ParentIndex } from './notes';
+import { TreeGroup, type GroupSet } from './groups';
 
 export type TreeNode =
     | {
@@ -42,22 +24,6 @@ export function nodeLabel(node: TreeNode): string {
 
 export function nodeFile(node: TreeNode): TFile | null {
     return node.kind === 'file' ? node.file : null;
-}
-
-export function ancestorKeys(roots: TreeNode[], path: string): string[] {
-    const ancestors: string[] = [];
-    const walk = (node: TreeNode, stack: string[]): boolean => {
-        if (node.kind === 'file' && node.file.path === path) {
-            ancestors.push(...stack);
-            return true;
-        }
-        for (const child of node.children) {
-            if (walk(child, [...stack, node.key])) return true;
-        }
-        return false;
-    };
-    for (const root of roots) if (walk(root, [])) break;
-    return ancestors;
 }
 
 export function collectFiles(node: TreeNode): TFile[] {

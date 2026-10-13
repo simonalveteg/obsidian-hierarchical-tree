@@ -1,7 +1,8 @@
-import { setIcon, type App } from 'obsidian';
+import { Notice, setIcon, type App } from 'obsidian';
 import type { TreeNode } from '../core/tree';
 import type { TreeStore } from './store.svelte';
 import { addChildNote } from '../actions/createNote';
+import { noteActionNotice } from '../actions/notices';
 import { type SortControls, showSortMenu } from './menu';
 
 function expandAll(nodes: TreeNode[], expanded: Set<string>): void {
@@ -42,7 +43,9 @@ export function createTreeToolbar(
 
     createButton(toolbar, 'New note', 'square-pen', () => {
         void addChildNote(app).then((file) =>
-            app.workspace.getLeaf(false).openFile(file),
+            app.workspace.getLeaf(false).openFile(file).then(() => {
+                new Notice(noteActionNotice('Created', [file.path]));
+            }),
         );
     });
     const sortButton = createButton(
@@ -59,11 +62,16 @@ export function createTreeToolbar(
         'gallery-vertical',
         () => {
             store.autoReveal = !store.autoReveal;
+            new Notice(
+                `Auto-reveal ${store.autoReveal ? 'enabled' : 'disabled'}`,
+            );
         },
     );
     const collapseButton = createButton(toolbar, 'Expand all', null, () => {
-        if (store.expanded.size > 0) store.expanded.clear();
+        const collapsing = store.expanded.size > 0;
+        if (collapsing) store.expanded.clear();
         else expandAll(store.roots, store.expanded);
+        new Notice(collapsing ? 'Tree collapsed' : 'Tree expanded');
     });
 
     const destroy = $effect.root(() => {

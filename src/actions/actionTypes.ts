@@ -1,0 +1,75 @@
+import type { App, TFile } from 'obsidian';
+import type { NoteRef, ParentIndex } from '../core/notes';
+
+export enum MenuAction {
+    CreateNote = 'create-note',
+    Move = 'move',
+    AssignFolder = 'assign-folder',
+    ManageIcon = 'manage-icon',
+    ChangeSort = 'change-sort',
+    DeleteNote = 'delete-note',
+    ShareNote = 'share-note',
+    CopyPath = 'copy-path',
+}
+
+export enum ActionSource {
+    Tree,
+    CommandPalette,
+    Toolbar,
+}
+
+export enum UiTarget {
+    Group,
+    Note,
+    Notes,
+}
+
+export enum UiSection {
+    Create,
+    Edit,
+    Share,
+    Copy,
+    Danger,
+}
+
+export type Selection =
+    | { kind: UiTarget.Group; groupId: string }
+    | { kind: UiTarget.Note; note: NoteRef }
+    | { kind: UiTarget.Notes; notes: NoteRef[] };
+
+export type UiEnv = {
+    confirm?(title: string, message: string): Promise<boolean>;
+    copyPath?(file: TFile, absolute: boolean): Promise<void>;
+    sortMenuItems?(groupId: string): ActionMenuItem[];
+    pickFiles(options?: { multi?: boolean }): Promise<TFile[]>;
+    notice(message: string): void;
+    openFile(file: TFile): void;
+    manageIcon(files: TFile[], adjustSelection?: () => void): void;
+    showSortMenu(groupId: string): void;
+};
+
+export type Env = {
+    app: App;
+    ui: UiEnv;
+    source: ActionSource.Tree | ActionSource.CommandPalette | ActionSource.Toolbar;
+    parentKey: string;
+    parentIndex: ParentIndex;
+};
+
+export type ActionDef = {
+    title: string;
+    icon: string;
+    section: UiSection.Create | UiSection.Edit | UiSection.Share | UiSection.Copy | UiSection.Danger;
+    submenu?: (selection: Selection, env: Env) => ActionMenuItem[];
+    warning?: boolean;
+    applies: (selection: Selection, env: Env) => boolean;
+    run: (selection: Selection, env: Env) => Promise<void> | void;
+};
+
+export type ActionMenuItem = {
+    title?: string;
+    icon?: string;
+    checked?: boolean;
+    separator?: boolean;
+    run: () => Promise<void> | void;
+};

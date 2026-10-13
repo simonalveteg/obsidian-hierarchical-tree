@@ -12,13 +12,25 @@
         level: number;
     }>();
 
-    const { store, onOpen, onContextMenu, canDrop, tryDrop } =
-        getContext<() => TreeContext>(TREE_CONTEXT)();
+    const {
+        store,
+        groupId,
+        onOpen,
+        onContextMenu,
+        prepareDrag,
+        canDrop,
+        tryDrop,
+    } = getContext<() => TreeContext>(TREE_CONTEXT)();
     const file = $derived(node.kind === 'file' ? node.file : null);
     const expanded = $derived(store.expanded.has(node.key));
     const hasChildren = $derived(node.children.length > 0);
     const childrenCount = $derived(node.children.length || '');
-    const isSelected = $derived(file?.path === store.selectedPath);
+    const isSelected = $derived(
+        file !== null &&
+            (store.selectedNotes.some((entry) => entry.key === node.key) ||
+                (store.selectedNotes.length === 0 &&
+                    file.path === store.selectedPath)),
+    );
     const isRevealTarget = $derived(node.key === store.selectedKey);
     const tabIndex = $derived(
         store.focusedKey === node.key ||
@@ -51,12 +63,11 @@
         setExpanded(!expanded);
     }
 
-    function onClick() {
+    function onClick(newTab = false) {
         if (file) {
+            store.selectNote(node.key, { file, parent, groupId });
             store.focusedKey = node.key;
-            store.selectedPath = file.path;
-            store.selectedKey = node.key;
-            onOpen(file);
+            onOpen(file, newTab);
         } else toggle();
     }
 
@@ -65,7 +76,11 @@
             event.target instanceof Element &&
             event.target.closest('.note-tree-item') === event.currentTarget
         )
-            onClick();
+            if (file && event.shiftKey) {
+                store.selectRange(node.key, groupId);
+            } else {
+                onClick(event.ctrlKey || event.metaKey);
+            }
     }
 
     function handleContextMenu(event: MouseEvent) {
@@ -75,7 +90,15 @@
             event.target instanceof Element &&
             event.target.closest('.note-tree-item') === event.currentTarget
         ) {
-            onContextMenu(node, event);
+            if (
+                file &&
+                !(
+                    store.selectedNotes.length > 1 &&
+                    store.selectedNotes.some((entry) => entry.key === node.key)
+                )
+            )
+                store.selectNote(node.key, { file, parent, groupId });
+            onContextMenu(node, parent, event);
         }
     }
 
@@ -123,7 +146,17 @@
     function handleDragStart(event: DragEvent) {
         event.stopPropagation();
         if (!file || !event.dataTransfer) return;
-        store.dragging = { file, parent };
+        const primary = { file, parent, groupId };
+        const selected = store.selectedNotes.some(
+            (entry) => entry.key === node.key,
+        );
+        const candidates = selected && store.selectedNotes.length > 1
+            ? [primary, ...store.selectedNotes.map((entry) => entry.note)]
+            : [primary];
+        store.dragging = {
+            notes: prepareDrag(candidates),
+            primary,
+        };
         event.dataTransfer.effectAllowed = 'copyMove';
         event.dataTransfer.setData('text/plain', file.path);
     }
@@ -136,7 +169,7 @@
             return;
         }
         const add = isAdd(event);
-        if (!canDrop(dragging.file, file, dragging.parent, add)) {
+        if (!canDrop(dragging.notes, file, add)) {
             dragOver = null;
             return;
         }
@@ -165,9 +198,9 @@
         dragOver = null;
         store.dragging = null;
         if (!dragging || !file) return;
-        if (await tryDrop(dragging.file, file, dragging.parent, add)) {
+        if (await tryDrop(dragging.notes, file, add)) {
             setExpanded(true);
-            onOpen(dragging.file);
+            onOpen(dragging.primary.file);
         }
     }
 </script>

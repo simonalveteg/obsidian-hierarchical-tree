@@ -1,21 +1,40 @@
 <script lang="ts">
     import { setContext, tick } from 'svelte';
+    import type { TFile } from 'obsidian';
     import type { TreeNode } from '../core/tree';
     import type { TreeStore } from './store.svelte';
     import TreeItem from './TreeItem.svelte';
     import { TREE_CONTEXT, type TreeContext } from './treeContext';
 
+    type TreeActions = Omit<
+        TreeContext,
+        'store' | 'groupId' | 'onContextMenu'
+    > & {
+        onContextMenu: (
+            node: TreeNode,
+            parent: TFile | null,
+            event: MouseEvent,
+            groupId: string,
+        ) => void;
+    };
+
     let { store, groupId, actions } = $props<{
         store: TreeStore;
         groupId: string;
-        actions: Omit<TreeContext, 'store'>;
+        actions: TreeActions;
     }>();
     let treeElement = $state<HTMLDivElement>();
     let root = $derived(
-        store.roots.find((node: TreeNode) => node.key === groupId),
+        store.roots.find((node: TreeNode) => node.key === `group:${groupId}`),
     );
 
-    setContext<() => TreeContext>(TREE_CONTEXT, () => ({ store, ...actions }));
+    setContext<() => TreeContext>(TREE_CONTEXT, () => ({
+        store,
+        groupId,
+        ...actions,
+        onContextMenu: (node, parent, event) =>
+            actions.onContextMenu(node, parent, event, groupId),
+    }));
 
     $effect(() => {
         store.selectedKey;

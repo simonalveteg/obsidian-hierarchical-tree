@@ -1,0 +1,63 @@
+import { createNoteAction } from './createNote';
+import { assignFolderAction } from './assignFolder';
+import { manageIconAction } from './manageIcon';
+import { reparentNotesAction } from './reparent';
+import { changeSortAction } from './sort';
+import {
+    copyPathAction,
+    deleteNoteAction,
+    shareNoteAction,
+} from './noteActions';
+
+import type { ActionDef, Env, Selection } from './actionTypes';
+import { MenuAction } from './actionTypes';
+
+export {
+    ActionSource,
+    MenuAction,
+    UiSection,
+    UiTarget,
+    type ActionDef,
+    type Env,
+    type Selection,
+    type UiEnv,
+} from './actionTypes';
+
+export type RegisteredAction = {
+    id: MenuAction;
+    definition: ActionDef;
+};
+
+const ACTIONS: RegisteredAction[] = [
+    { id: MenuAction.CreateNote, definition: createNoteAction },
+    { id: MenuAction.Move, definition: reparentNotesAction },
+    { id: MenuAction.AssignFolder, definition: assignFolderAction },
+    { id: MenuAction.ManageIcon, definition: manageIconAction },
+    { id: MenuAction.ChangeSort, definition: changeSortAction },
+    { id: MenuAction.ShareNote, definition: shareNoteAction },
+    { id: MenuAction.CopyPath, definition: copyPathAction },
+    { id: MenuAction.DeleteNote, definition: deleteNoteAction },
+];
+
+export function getAvailableActions(
+    selection: Selection,
+    env: Env,
+): RegisteredAction[] {
+    return ACTIONS.filter(
+        ({ definition }) => definition.applies(selection, env),
+    );
+}
+
+export async function performMenuAction(
+    action: MenuAction,
+    selection: Selection,
+    env: Env,
+): Promise<void> {
+    const availableAction = getAvailableActions(selection, env).find(
+        (registeredAction) => registeredAction.id === action,
+    );
+
+    if (!availableAction) return;
+
+    await availableAction.definition.run(selection, env);
+}

@@ -1,21 +1,26 @@
 import type { TFile } from 'obsidian';
+import type { NoteRef } from '../core/notes';
 import type { TreeNode } from '../core/tree';
 import type { TreeStore } from './store.svelte';
 
 export interface TreeContext {
     store: TreeStore;
-    onOpen: (file: TFile) => void;
-    onContextMenu: (node: TreeNode, event: MouseEvent) => void;
-    canDrop: (
-        candidate: TFile,
-        target: TFile,
+    groupId: string;
+    onOpen: (file: TFile, newTab?: boolean) => void;
+    onContextMenu: (
+        node: TreeNode,
         parent: TFile | null,
+        event: MouseEvent,
+    ) => void;
+    prepareDrag: (candidates: NoteRef[]) => NoteRef[];
+    canDrop: (
+        candidates: NoteRef[],
+        target: TFile,
         add: boolean,
     ) => boolean;
     tryDrop: (
-        candidate: TFile,
+        candidates: NoteRef[],
         target: TFile,
-        parent: TFile | null,
         add: boolean,
     ) => Promise<boolean>;
 }

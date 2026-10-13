@@ -3,6 +3,9 @@ import { getLinkpath } from 'obsidian';
 
 export type ParentIndex = Map<string, TFile[]>;
 
+export type NoteRef = { file: TFile; parent: TFile | null; groupId: string; };
+
+
 export function buildParentIndex(
     app: App,
     files: TFile[],
