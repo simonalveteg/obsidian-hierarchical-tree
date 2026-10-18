@@ -148,7 +148,7 @@ export class IconModal extends Modal {
             const id = this.filtered[i]!;
             const cell = this.gridEl.createEl('button', {
                 cls: 'note-tree-icon-cell',
-                attr: { 'aria-label': id, title: id, 'data-icon': id },
+                attr: { 'aria-label': id, 'data-icon': id },
             });
             cell.toggleClass('is-selected', id === this.selected);
             setIcon(cell, id);

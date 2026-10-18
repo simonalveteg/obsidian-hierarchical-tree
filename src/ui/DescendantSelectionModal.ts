@@ -195,7 +195,6 @@ export class DescendantSelectionModal extends Modal {
                                 type: 'button',
                                 'aria-label': `${expanded ? 'Collapse' : 'Expand'} ${file.basename}`,
                                 'aria-expanded': String(expanded),
-                                title: `${expanded ? 'Collapse' : 'Expand'} ${file.basename}`,
                             },
                         });
                         setIcon(toggle, expanded ? 'chevron-down' : 'chevron-right');

@@ -157,18 +157,67 @@
 
 .note-hierarchy-group-header {
     display: grid;
-    grid-template-columns: 24px 18px 34px minmax(0, 1fr) 30px;
+    grid-template-columns: 28px 18px 34px minmax(0, 1fr) 30px;
     align-items: center;
     gap: var(--size-2-3);
+}
+
+.note-hierarchy-group-summary {
+    display: none;
+    margin-block-start: var(--size-2-2);
+    color: var(--text-muted);
+    font-size: var(--font-ui-small);
+}
+
+.note-hierarchy-custom-group.is-collapsed .note-hierarchy-group-summary {
+    display: block;
+}
+
+.note-hierarchy-custom-group.is-collapsed .note-hierarchy-group-body {
+    display: none;
+}
+
+.note-hierarchy-group-advanced {
+    margin-block-start: var(--size-4-2);
+}
+
+.note-hierarchy-group-advanced > summary {
+    color: var(--text-muted);
+    font-size: var(--font-ui-small);
+    font-weight: var(--font-medium);
+    cursor: pointer;
+}
+
+.note-hierarchy-filter-toolbar:empty {
+    display: none;
+}
+
+.note-hierarchy-custom-group-row {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--size-2-2);
+    min-width: 0;
+}
+
+.note-hierarchy-custom-group-row > .note-hierarchy-custom-group {
+    flex: 1 1 auto;
 }
 
 .note-hierarchy-group-mover {
     display: flex;
     flex-direction: column;
+    flex: 0 0 auto;
+    margin-block-start: var(--size-4-3);
 }
 
 .note-hierarchy-group-move {
-    height: 18px;
+    width: 28px;
+    height: 26px;
+}
+
+.note-hierarchy-group-move svg {
+    width: var(--icon-m);
+    height: var(--icon-m);
 }
 
 .note-hierarchy-group-move:disabled {
@@ -395,15 +444,6 @@
 }
 
 @media (max-width: 520px) {
-    .note-hierarchy-group-header {
-        grid-template-columns: 24px 18px 34px minmax(0, 1fr) 30px;
-    }
-
-    .note-hierarchy-group-delete {
-        grid-column: 5;
-        grid-row: 1;
-    }
-
     .note-hierarchy-filter-condition {
         grid-template-columns: minmax(0, 1fr) 30px;
     }

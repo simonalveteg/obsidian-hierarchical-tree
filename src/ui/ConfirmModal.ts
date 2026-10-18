@@ -59,7 +59,7 @@ class ConfirmModal extends Modal {
     private createFolderLabel(parent: HTMLElement, path: string) {
         const label = parent.createSpan({
             cls: 'note-tree-folder-move-path',
-            attr: { title: path },
+            attr: { 'aria-label': path },
         });
         setIcon(
             label.createSpan({

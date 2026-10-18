@@ -5,7 +5,6 @@ import {
     PluginSettingTab,
     Setting,
     TFolder,
-    ToggleComponent,
     type App,
     setIcon,
 } from 'obsidian';
@@ -15,8 +14,23 @@ import type {
     GroupFilterGroup,
     NoteHierarchySettings,
 } from '../settings';
+import { matchesGroupFilter } from '../core/groupFilters';
 import { IconModal } from './IconModal';
 import { NoteTreeView, VIEW_TYPE_NOTE_TREE } from './view';
+
+function describeFilter(filter: GroupFilterGroup | GroupFilterCondition): string {
+    if (filter.type === 'folder') return `folder is ${filter.path || 'vault root'}`;
+    if (filter.type === 'tag') return `tag ${filter.tag}`;
+    if (filter.type === 'property') {
+        const base = `${filter.key || 'property'} ${filter.operator.replace('-', ' ')}`;
+        return filter.operator === 'exists' || filter.operator === 'missing'
+            ? base
+            : `${base} ${filter.value ?? ''}`.trim();
+    }
+    const parts = filter.conditions.map(describeFilter).filter(Boolean);
+    const joined = parts.join(filter.operator === 'and' ? ' and ' : ' or ');
+    return parts.length > 1 ? `(${joined})` : joined;
+}
 
 class ValuePickerModal extends FuzzySuggestModal<string> {
     constructor(
@@ -47,6 +61,7 @@ class ValuePickerModal extends FuzzySuggestModal<string> {
 
 export class NoteHierarchySettingTab extends PluginSettingTab {
     private customGroupsContainer: HTMLElement | null = null;
+    private readonly collapsedGroups = new Set<string>();
 
     constructor(
         app: App,
@@ -202,19 +217,21 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
         group: CustomGroupSettings,
         index: number,
     ): void {
-        const card = container.createDiv({ cls: 'note-hierarchy-custom-group' });
+        const row = container.createDiv({ cls: 'note-hierarchy-custom-group-row' });
+        const card = row.createDiv({ cls: 'note-hierarchy-custom-group' });
         card.dataset.groupId = group.id;
         const header = card.createDiv({ cls: 'note-hierarchy-group-header' });
 
         const groups = this.plugin.settings.customGroups;
-        const mover = header.createDiv({ cls: 'note-hierarchy-group-mover' });
+        const mover = row.createDiv({ cls: 'note-hierarchy-group-mover' });
+        row.prepend(mover);
         for (const [direction, icon, label] of [
             [-1, 'arrow-up', 'Move group up'],
             [1, 'arrow-down', 'Move group down'],
         ] as const) {
             const button = mover.createEl('button', {
                 cls: 'clickable-icon note-hierarchy-group-move',
-                attr: { type: 'button', title: label, 'aria-label': label },
+                attr: { type: 'button', 'aria-label': label },
             });
             setIcon(button, icon);
             const target = index + direction;
@@ -231,7 +248,6 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             cls: 'note-hierarchy-group-checkbox',
             attr: {
                 'aria-label': `Enable ${group.label || 'custom group'}`,
-                title: 'Enable group',
             },
         });
         enabled.checked = group.enabled;
@@ -244,7 +260,6 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             cls: 'clickable-icon note-hierarchy-group-icon-button',
             attr: {
                 type: 'button',
-                title: 'Choose group icon',
                 'aria-label': 'Choose group icon',
             },
         });
@@ -271,7 +286,6 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             cls: 'clickable-icon note-hierarchy-group-delete',
             attr: {
                 type: 'button',
-                title: 'Delete group',
                 'aria-label': `Delete ${group.label || 'custom group'}`,
             },
         });
@@ -283,37 +297,6 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             void this.saveAndRefresh().then(() => this.updateDefinitions());
         });
 
-        const options = card.createDiv({ cls: 'note-hierarchy-group-options' });
-        const globalLabel = options.createSpan({
-            text: 'Ignore global filters',
-        });
-        globalLabel.setAttribute('id', `group-global-${group.id}`);
-        const globalToggle = options.createDiv({
-            cls: 'note-hierarchy-group-global-toggle',
-            attr: { 'aria-labelledby': `group-global-${group.id}` },
-        });
-        new ToggleComponent(globalToggle)
-            .setValue(group.ignoreGlobalFilters ?? false)
-            .onChange((ignore) => {
-                group.ignoreGlobalFilters = ignore;
-                void this.saveAndRefresh();
-            });
-
-        const descendantsLabel = options.createSpan({
-            text: 'Include all descendants',
-        });
-        descendantsLabel.setAttribute('id', `group-descendants-${group.id}`);
-        const descendantsToggle = options.createDiv({
-            cls: 'note-hierarchy-group-descendants-toggle',
-            attr: { 'aria-labelledby': `group-descendants-${group.id}` },
-        });
-        new ToggleComponent(descendantsToggle)
-            .setValue(group.includeDescendants ?? false)
-            .onChange((include) => {
-                group.includeDescendants = include;
-                void this.saveAndRefresh();
-            });
-
         group.filter ??= {
             type: 'group',
             operator: 'and',
@@ -321,8 +304,70 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                 ? [{ type: 'tag', tag: group.tag }]
                 : [],
         };
-        const filterSection = card.createDiv({ cls: 'note-hierarchy-group-filter' });
-        this.renderFilterGroup(filterSection, group.filter).append(options);
+        const filter = group.filter;
+
+        const chevron = header.createEl('button', {
+            cls: 'clickable-icon note-hierarchy-group-collapse',
+            attr: { type: 'button' },
+        });
+        header.prepend(chevron);
+        const summary = card.createDiv({ cls: 'note-hierarchy-group-summary' });
+        const body = card.createDiv({ cls: 'note-hierarchy-group-body' });
+
+        const applyCollapsed = () => {
+            const collapsed = this.collapsedGroups.has(group.id);
+            card.classList.toggle('is-collapsed', collapsed);
+            const label = collapsed ? 'Expand group' : 'Collapse group';
+            chevron.setAttribute('aria-label', label);
+            chevron.setAttribute('aria-expanded', String(!collapsed));
+            setIcon(chevron, collapsed ? 'chevron-right' : 'chevron-down');
+            if (collapsed) summary.setText(this.summarizeGroup(group, filter));
+        };
+        chevron.addEventListener('click', () => {
+            if (!this.collapsedGroups.delete(group.id)) this.collapsedGroups.add(group.id);
+            applyCollapsed();
+        });
+        applyCollapsed();
+
+        const filterSection = body.createDiv({ cls: 'note-hierarchy-group-filter' });
+        this.renderFilterGroup(filterSection, filter);
+
+        const options = body.createEl('details', { cls: 'note-hierarchy-group-advanced' });
+        options.createEl('summary', { text: 'Options' });
+        new Setting(options)
+            .setName('Ignore global filters')
+            .setDesc(
+                'Show notes matching this group even if the global included/excluded files settings would hide them.',
+            )
+            .addToggle((toggle) =>
+                toggle.setValue(group.ignoreGlobalFilters ?? false).onChange((ignore) => {
+                    group.ignoreGlobalFilters = ignore;
+                    void this.saveAndRefresh();
+                }),
+            );
+        new Setting(options)
+            .setName('Include children of matched notes')
+            .setDesc(
+                'Also show every note nested below a matched note, even if the child does not match the conditions.',
+            )
+            .addToggle((toggle) =>
+                toggle.setValue(group.includeDescendants ?? false).onChange((include) => {
+                    group.includeDescendants = include;
+                    void this.saveAndRefresh();
+                }),
+            );
+    }
+
+    private summarizeGroup(group: CustomGroupSettings, filter: GroupFilterGroup): string {
+        const count = this.app.vault
+            .getMarkdownFiles()
+            .filter((file) => matchesGroupFilter(file, this.app, filter)).length;
+        const conditions = describeFilter(filter);
+        return [
+            group.label || 'Untitled',
+            conditions || 'all notes',
+            `${count} ${count === 1 ? 'note' : 'notes'}`,
+        ].join(' · ');
     }
 
     private renderFilterGroup(
@@ -330,7 +375,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
         filter: GroupFilterGroup,
         nested = false,
         onRemove?: () => void,
-    ): HTMLDivElement {
+    ): void {
         const groupEl = container.createDiv({
             cls: nested
                 ? 'note-hierarchy-filter-group is-nested'
@@ -342,12 +387,13 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                 cls: 'note-hierarchy-filter-group-label',
                 text: 'Group',
             });
+        const logicChoices: HTMLButtonElement[] = [];
+        if (filter.conditions.length >= 2) {
         const logic = toolbar.createDiv({
             cls: 'note-hierarchy-filter-logic',
             attr: { role: 'group', 'aria-label': 'How conditions are combined' },
         });
         logic.createSpan({ text: 'Match' });
-        const logicChoices: HTMLButtonElement[] = [];
         for (const [operator, label] of [
             ['and', 'all'],
             ['or', 'any'],
@@ -368,13 +414,14 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                 void this.saveAndRefresh();
             });
         }
+        logic.createSpan({ text: 'of the conditions' });
+        }
 
         if (onRemove) {
             const remove = toolbar.createEl('button', {
                 cls: 'clickable-icon note-hierarchy-filter-remove',
                 attr: {
                     type: 'button',
-                    title: 'Remove condition group',
                     'aria-label': 'Remove condition group',
                 },
             });
@@ -402,7 +449,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
 
         const addRow = groupEl.createDiv({ cls: 'note-hierarchy-filter-add-row' });
         const addButton = addRow.createEl('button', {
-            cls: 'mod-cta note-hierarchy-filter-add',
+            cls: 'note-hierarchy-filter-add',
             text: 'Add condition',
             attr: { type: 'button' },
         });
@@ -437,7 +484,6 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                 }
             });
         });
-        return toolbar;
     }
 
     private renderFilterCondition(
@@ -527,7 +573,6 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             cls: 'clickable-icon note-hierarchy-filter-remove',
             attr: {
                 type: 'button',
-                title: 'Remove condition',
                 'aria-label': 'Remove condition',
             },
         });
@@ -616,7 +661,6 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                 attr: {
                     type: 'button',
                     'aria-label': `Remove ${value} from ${title.toLocaleLowerCase()}`,
-                    title: `Remove ${value}`,
                 },
             });
             setIcon(remove, 'x');

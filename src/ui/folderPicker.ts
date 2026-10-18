@@ -157,7 +157,6 @@ class FolderPickerModal extends Modal {
                 'aria-label': label,
                 'aria-selected': String(this.selectedPath === path),
             },
-            title: path || 'Vault root',
         });
         setIcon(option.createSpan({ cls: 'note-tree-folder-icon' }), 'folder');
         option.createSpan({ text: label });
@@ -187,7 +186,6 @@ class FolderPickerModal extends Modal {
                             type: 'button',
                             'aria-label': `${isExpanded ? 'Collapse' : 'Expand'} ${folder.name}`,
                             'aria-expanded': String(isExpanded),
-                            title: `${isExpanded ? 'Collapse' : 'Expand'} ${folder.name}`,
                         },
                     });
                     setIcon(toggle, isExpanded ? 'chevron-down' : 'chevron-right');
@@ -211,7 +209,6 @@ class FolderPickerModal extends Modal {
                             this.selectedPath === folder.path,
                         ),
                     },
-                    title: folder.path,
                 });
                 setIcon(
                     option.createSpan({ cls: 'note-tree-folder-icon' }),
