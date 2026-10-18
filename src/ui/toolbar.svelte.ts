@@ -35,6 +35,7 @@ export function createTreeToolbar(
     container: HTMLElement,
     store: TreeStore,
     sort: SortControls,
+    onSearchChange: (query: string, open: boolean) => void,
 ) {
     const toolbar = container.createDiv({
         cls: 'note-tree-toolbar',
@@ -73,6 +74,60 @@ export function createTreeToolbar(
         else expandAll(store.roots, store.expanded);
         new Notice(collapsing ? 'Tree collapsed' : 'Tree expanded');
     });
+    const searchButton = createButton(
+        toolbar,
+        'Search notes',
+        'search',
+        () => setSearchOpen(!searchOpen),
+    );
+    searchButton.classList.add('note-tree-search-toggle');
+
+    const searchRow = container.createDiv({
+        cls: 'note-tree-search',
+        attr: { hidden: '' },
+    });
+    const searchInput = searchRow.createEl('input', {
+        cls: 'note-tree-search-input',
+        attr: {
+            type: 'search',
+            placeholder: 'Search notes',
+            'aria-label': 'Search note titles and contents',
+        },
+    });
+    const clearButton = createButton(searchRow, 'Clear search', 'x', () => {
+        searchInput.value = '';
+        onSearchChange('', searchOpen);
+        searchInput.focus();
+    });
+    let searchOpen = false;
+
+    function setSearchOpen(open: boolean) {
+        searchOpen = open;
+        searchRow.hidden = !open;
+        searchButton.setAttribute('aria-pressed', String(open));
+        searchButton.setAttribute(
+            'aria-label',
+            open ? 'Close search' : 'Search notes',
+        );
+        if (open) {
+            window.requestAnimationFrame(() => searchInput.focus());
+        } else {
+            searchInput.value = '';
+            onSearchChange('', false);
+        }
+    }
+
+    searchInput.addEventListener('input', () =>
+        onSearchChange(searchInput.value, true),
+    );
+    searchInput.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            setSearchOpen(false);
+            searchButton.focus();
+        }
+    });
+    clearButton.hidden = false;
 
     const destroy = $effect.root(() => {
         $effect(() => {
@@ -91,5 +146,5 @@ export function createTreeToolbar(
         });
     });
 
-    return { toolbar, destroy };
+    return { toolbar, searchRow, destroy };
 }

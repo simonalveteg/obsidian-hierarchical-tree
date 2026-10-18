@@ -62,6 +62,15 @@
 
 {#if root}
     <div class="note-tree" role="tree" bind:this={treeElement}>
-        <TreeItem node={root} parent={null} level={1} />
+        {#if store.searchResults !== null}
+            <TreeItem
+                node={root}
+                parent={null}
+                level={1}
+                searchRows={store.searchResults.get(groupId) ?? []}
+            />
+        {:else}
+            <TreeItem node={root} parent={null} level={1} />
+        {/if}
     </div>
 {/if}

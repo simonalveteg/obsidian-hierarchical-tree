@@ -6,10 +6,20 @@
     import { TREE_CONTEXT, type TreeContext } from './treeContext';
     import TreeItem from './TreeItem.svelte';
 
-    let { node, parent, level } = $props<{
+    type SearchRow = { node: TreeNode; parent: TFile | null };
+
+    let {
+        node,
+        parent,
+        level,
+        flatSearch = false,
+        searchRows = undefined,
+    } = $props<{
         node: TreeNode;
         parent: TFile | null;
         level: number;
+        flatSearch?: boolean;
+        searchRows?: SearchRow[];
     }>();
 
     const {
@@ -22,9 +32,24 @@
         tryDrop,
     } = getContext<() => TreeContext>(TREE_CONTEXT)();
     const file = $derived(node.kind === 'file' ? node.file : null);
-    const expanded = $derived(store.expanded.has(node.key));
-    const hasChildren = $derived(node.children.length > 0);
-    const childrenCount = $derived(node.children.length || '');
+    const expanded = $derived(
+        searchRows !== undefined || store.expanded.has(node.key),
+    );
+    const children = $derived(
+        searchRows?.map((result: SearchRow) => result.node) ?? node.children,
+    );
+    const hasChildren = $derived(
+        searchRows !== undefined
+            ? searchRows.length > 0
+            : !flatSearch && node.children.length > 0,
+    );
+    const childrenCount = $derived(
+        searchRows !== undefined
+            ? searchRows.length || ''
+            : hasChildren
+              ? node.children.length
+              : '',
+    );
     const isSelected = $derived(
         file !== null &&
             (store.selectedNotes.some((entry) => entry.key === node.key) ||
@@ -263,11 +288,18 @@
     </div>
     {#if hasChildren && expanded}
         <div role="group">
-            {#each node.children as child (child.key)}
+            {#each children as child (child.key)}
                 <TreeItem
                     node={child}
-                    parent={file ?? parent}
+                    parent={
+                        searchRows?.find(
+                            (result: SearchRow) => result.node === child,
+                        )
+                            ?.parent ??
+                        (file ?? parent)
+                    }
                     level={level + 1}
+                    flatSearch={searchRows !== undefined}
                 />
             {/each}
         </div>

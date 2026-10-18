@@ -17,6 +17,32 @@
     color: var(--text-normal);
 }
 
+.note-tree-toolbar .note-tree-search-toggle {
+    margin-inline-start: auto;
+}
+
+.note-tree-search {
+    display: flex;
+    align-items: center;
+    gap: var(--size-2-2);
+    padding: 0 var(--size-4-2) var(--size-4-2);
+}
+
+.note-tree-search[hidden] {
+    display: none;
+}
+
+.note-tree-search-input {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.note-tree-search-status {
+    padding-inline: var(--size-4-3);
+    color: var(--text-muted);
+    font-size: var(--font-ui-small);
+}
+
 .note-tree-container {
     display: flex;
     flex-direction: column;

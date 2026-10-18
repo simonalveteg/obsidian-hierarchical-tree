@@ -6,6 +6,7 @@ import { SvelteSet } from 'svelte/reactivity';
 export class TreeStore {
     autoReveal = $state(true);
     roots = $state.raw<TreeNode[]>([]);
+    searchResults = $state.raw<Map<string, { node: TreeNode; parent: TFile | null }[]> | null>(null);
     selectedPath = $state<string | null>(null);
     selectedKey = $state<string | null>(null);
     selectedNotes = $state.raw<{ key: string; note: NoteRef }[]>([]);
@@ -27,6 +28,20 @@ export class TreeStore {
     }
 
     selectRange(targetKey: string, groupId: string): void {
+        const searchResults = this.searchResults?.get(groupId);
+        if (searchResults) {
+            const visibleNotes = searchResults.flatMap(({ node, parent }) =>
+                node.kind === 'file'
+                    ? [{
+                          key: node.key,
+                          note: { file: node.file, parent, groupId },
+                      }]
+                    : [],
+            );
+            this.selectVisibleRange(targetKey, groupId, visibleNotes);
+            return;
+        }
+
         const root = this.roots.find(
             (node) => node.kind === 'group' && node.group.id === groupId,
         );
@@ -49,6 +64,14 @@ export class TreeStore {
         };
         visit(root, null);
 
+        this.selectVisibleRange(targetKey, groupId, visibleNotes);
+    }
+
+    private selectVisibleRange(
+        targetKey: string,
+        groupId: string,
+        visibleNotes: { key: string; note: NoteRef }[],
+    ): void {
         const targetIndex = visibleNotes.findIndex(
             (entry) => entry.key === targetKey,
         );
