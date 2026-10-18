@@ -1,6 +1,7 @@
 import { Plugin, WorkspaceLeaf } from 'obsidian';
 import { NoteTreeView, VIEW_TYPE_NOTE_TREE } from './ui/view';
 import { DEFAULT_SETTINGS, type NoteHierarchySettings } from './settings';
+import { NoteHierarchySettingTab } from './ui/settings';
 
 export default class NoteHierarchy extends Plugin {
     settings: NoteHierarchySettings = DEFAULT_SETTINGS;
@@ -11,6 +12,16 @@ export default class NoteHierarchy extends Plugin {
         this.settings = {
             ...DEFAULT_SETTINGS,
             ...saved,
+            excludedFolders: Array.isArray(saved?.excludedFolders)
+                ? saved.excludedFolders.filter(
+                      (folder): folder is string => typeof folder === 'string',
+                  )
+                : DEFAULT_SETTINGS.excludedFolders,
+            excludedTags: Array.isArray(saved?.excludedTags)
+                ? saved.excludedTags.filter(
+                      (tag): tag is string => typeof tag === 'string',
+                  )
+                : DEFAULT_SETTINGS.excludedTags,
             builtinGroups: {
                 vault: {
                     ...DEFAULT_SETTINGS.builtinGroups.vault,
@@ -23,6 +34,8 @@ export default class NoteHierarchy extends Plugin {
             },
             customGroups: saved?.customGroups ?? DEFAULT_SETTINGS.customGroups,
         };
+
+        this.addSettingTab(new NoteHierarchySettingTab(this.app, this));
 
         this.registerView(
             VIEW_TYPE_NOTE_TREE,

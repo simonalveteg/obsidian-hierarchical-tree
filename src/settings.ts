@@ -15,6 +15,8 @@ export interface CustomGroupSettings {
 
 export interface NoteHierarchySettings {
     parentKey: string;
+    excludedFolders: string[];
+    excludedTags: string[];
     defaultSort: SortId;
     builtinGroups: {
         vault: BuiltinGroupSettings;
@@ -25,6 +27,8 @@ export interface NoteHierarchySettings {
 
 export const DEFAULT_SETTINGS: NoteHierarchySettings = {
     parentKey: 'up',
+    excludedFolders: [],
+    excludedTags: [],
     defaultSort: SortType.ModifiedDesc,
     builtinGroups: {
         vault: {},

@@ -43,6 +43,44 @@
     font-size: var(--font-ui-small);
 }
 
+.note-hierarchy-exclusion-setting .setting-item-info {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.note-hierarchy-exclusion-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--size-2-2);
+    margin-block-start: var(--size-4-2);
+}
+
+.note-hierarchy-exclusion-item {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--size-2-1);
+    max-width: 100%;
+    min-width: 0;
+    padding-inline-start: var(--size-2-3);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-s);
+    background: var(--background-secondary);
+    color: var(--text-normal);
+}
+
+.note-hierarchy-exclusion-value {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.note-hierarchy-exclusion-remove {
+    flex: none;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+}
+
 .note-tree-container {
     display: flex;
     flex-direction: column;

@@ -10,6 +10,7 @@ import {
 import { mount, unmount } from 'svelte';
 import { buildParentIndex, type NoteRef, type ParentIndex } from '../core/notes';
 import { buildRoots, collectFiles, type TreeNode } from '../core/tree';
+import { isExcludedNote } from '../core/exclusions';
 import { canDrop, topLevelNotes, tryDrop } from '../actions/reparent';
 import { ActionSource, type Env } from '../actions/selection';
 import type { NoteHierarchySettings } from '../settings';
@@ -74,6 +75,12 @@ export class NoteTreeView extends ItemView {
 
     getIcon() {
         return 'list-tree';
+    }
+
+    refreshFromSettings() {
+        this.groups = createGroups(this.app, this.settings);
+        this.refreshTrees();
+        this.scheduleSearch();
     }
 
     private groupSettings(id: string): { sort?: SortId } | undefined {
@@ -433,7 +440,15 @@ export class NoteTreeView extends ItemView {
         );
         this.store.roots = buildRoots(
             this.app,
-            files,
+            files.filter(
+                (file) =>
+                    !isExcludedNote(
+                        this.app,
+                        file,
+                        this.settings.excludedFolders,
+                        this.settings.excludedTags,
+                    ),
+            ),
             this.parentIndex,
             icons,
             this.groups,
