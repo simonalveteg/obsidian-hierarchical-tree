@@ -29,6 +29,8 @@ export class IconModal extends Modal {
         app: App,
         private readonly files: TFile[],
         private readonly adjustSelection?: () => void,
+        private readonly onSelect?: (icon: string | null) => void,
+        initialIcon?: string | null,
     ) {
         super(app);
         this.all = getIconIds()
@@ -36,10 +38,20 @@ export class IconModal extends Modal {
             .map((id) => id.slice(PREFIX.length))
             .sort();
         const icons = files.map((file) => frontmatterIcon(app, file));
-        this.current = icons.every((icon) => icon === icons[0])
-            ? (icons[0] ?? null)
-            : undefined;
+        this.current = onSelect
+            ? (initialIcon ?? null)
+            : icons.every((icon) => icon === icons[0])
+              ? (icons[0] ?? null)
+              : undefined;
         this.selected = this.current;
+    }
+
+    static choose(
+        app: App,
+        current: string | null,
+        onSelect: (icon: string | null) => void,
+    ): void {
+        new IconModal(app, [], undefined, onSelect, current).open();
     }
 
     onOpen() {
@@ -50,10 +62,11 @@ export class IconModal extends Modal {
             cls: 'note-tree-icon-title-icon',
         });
         titleEl.createSpan({
-            text:
-                this.files.length === 1
-                    ? this.files[0]!.basename
-                    : `${this.files.length} notes`,
+            text: this.onSelect
+                ? 'Choose an icon'
+                : this.files.length === 1
+                  ? this.files[0]!.basename
+                  : `${this.files.length} notes`,
         });
         this.updateTitle();
         contentEl.addClass('note-tree-icon-modal');
@@ -101,8 +114,11 @@ export class IconModal extends Modal {
             .setButtonText('Apply')
             .setCta()
             .onClick(() => {
-                if (this.selected !== undefined)
-                    void this.save(this.selected);
+                if (this.selected === undefined) return;
+                if (this.onSelect) {
+                    this.onSelect(this.selected);
+                    this.close();
+                } else void this.save(this.selected);
             });
         this.updateApply();
 

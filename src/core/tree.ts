@@ -95,6 +95,7 @@ export function buildRoots(
     parentIndex: ParentIndex,
     icons: Map<string, string | null>,
     groups: GroupSet,
+    allFiles: TFile[] = files,
 ): TreeNode[] {
     const { vault, orphans, custom } = groups;
     const roots: TreeNode[] = [];
@@ -125,8 +126,9 @@ export function buildRoots(
             icon: orphans.icon,
         });
     for (const group of custom) {
+        const groupFiles = group.ignoreGlobalFilters ? allFiles : files;
         const result = buildForest(
-            files.filter((file) => group.filter(file, app)),
+            groupFiles.filter((file) => group.filter(file, app)),
             parentIndex,
             group.compare,
             false,

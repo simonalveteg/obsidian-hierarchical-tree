@@ -51,6 +51,9 @@ export class NoteTreeView extends ItemView {
     private searchCache = new Map<string, string>();
     private toolbarDestroy: (() => void) | null = null;
     private searchStatus: HTMLElement | null = null;
+    private mountedGroupIds: string[] = [];
+    private remountTrees: (() => Promise<void>) | null = null;
+    private treeRemount = Promise.resolve();
     private rebuild = debounce(() => {
         this.refreshTrees();
         this.scheduleSearch();
@@ -79,6 +82,18 @@ export class NoteTreeView extends ItemView {
 
     refreshFromSettings() {
         this.groups = createGroups(this.app, this.settings);
+        const groupIds = [
+            this.groups.vault.id,
+            this.groups.orphans.id,
+            ...this.groups.custom.map((group) => group.id),
+        ];
+        if (
+            groupIds.length !== this.mountedGroupIds.length ||
+            groupIds.some((id, index) => id !== this.mountedGroupIds[index])
+        ) {
+            this.mountedGroupIds = groupIds;
+            void this.remountTrees?.();
+        }
         this.refreshTrees();
         this.scheduleSearch();
     }
@@ -254,20 +269,37 @@ export class NoteTreeView extends ItemView {
                 });
             },
         };
-        this.components = [
-            this.groups.vault,
-            this.groups.orphans,
-            ...this.groups.custom,
-        ].map((group) =>
-            mount(Tree, {
-                target: treeContainer,
-                props: {
-                    store: this.store,
-                    groupId: group.id,
-                    actions,
-                },
-            }),
-        );
+        const mountGroups = () => {
+            this.components = [
+                this.groups.vault,
+                this.groups.orphans,
+                ...this.groups.custom,
+            ].map((group) =>
+                mount(Tree, {
+                    target: treeContainer,
+                    props: {
+                        store: this.store,
+                        groupId: group.id,
+                        actions,
+                    },
+                }),
+            );
+        };
+        this.mountedGroupIds = [
+            this.groups.vault.id,
+            this.groups.orphans.id,
+            ...this.groups.custom.map((group) => group.id),
+        ];
+        this.remountTrees = () => {
+            this.treeRemount = this.treeRemount.then(async () => {
+                const previous = this.components;
+                this.components = [];
+                await Promise.all(previous.map((component) => unmount(component)));
+                if (this.remountTrees) mountGroups();
+            });
+            return this.treeRemount;
+        };
+        mountGroups();
 
         this.refreshTrees();
         this.registerEvent(
@@ -309,10 +341,13 @@ export class NoteTreeView extends ItemView {
         this.toolbarDestroy?.();
         this.toolbarDestroy = null;
         this.searchStatus = null;
+        this.remountTrees = null;
+        await this.treeRemount;
         await Promise.all(
             this.components.map((component) => unmount(component)),
         );
         this.components = [];
+        this.mountedGroupIds = [];
     }
 
     private metadataSignature(file: TFile): string {
@@ -320,6 +355,7 @@ export class NoteTreeView extends ItemView {
         return JSON.stringify([
             cache?.frontmatter?.[this.settings.parentKey],
             cache?.frontmatter?.icon,
+            cache?.frontmatter,
             cache ? (getAllTags(cache) ?? []) : [],
         ]);
     }
@@ -438,22 +474,24 @@ export class NoteTreeView extends ItemView {
         this.signatures = new Map(
             files.map((file) => [file.path, this.metadataSignature(file)]),
         );
+        const visibleFiles = files.filter(
+            (file) =>
+                !isNoteHidden(
+                    this.app,
+                    file,
+                    this.settings.includedFolders,
+                    this.settings.includedTags,
+                    this.settings.excludedFolders,
+                    this.settings.excludedTags,
+                ),
+        );
         this.store.roots = buildRoots(
             this.app,
-            files.filter(
-                (file) =>
-                    !isNoteHidden(
-                        this.app,
-                        file,
-                        this.settings.includedFolders,
-                        this.settings.includedTags,
-                        this.settings.excludedFolders,
-                        this.settings.excludedTags,
-                    ),
-            ),
+            visibleFiles,
             this.parentIndex,
             icons,
             this.groups,
+            files,
         );
         const currentPaths = new Set(
             this.store.roots.flatMap(collectFiles).map((file) => file.path),

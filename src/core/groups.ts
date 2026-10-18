@@ -1,7 +1,8 @@
-import { App, getAllTags, type TFile } from 'obsidian';
+import { App, type TFile } from 'obsidian';
 import { getComparator } from './sorting';
 import type { CustomGroupSettings, NoteHierarchySettings } from '../settings';
 import { SortType, SORT_OPTIONS } from './sorting';
+import { matchesGroupFilter } from './groupFilters';
 
 export class TreeGroup {
     constructor(
@@ -12,6 +13,7 @@ export class TreeGroup {
         public readonly compare: (a: TFile, b: TFile) => number = SORT_OPTIONS[
             SortType.ModifiedDesc
         ].compare,
+        public readonly ignoreGlobalFilters = false,
     ) {}
 }
 
@@ -22,25 +24,26 @@ export interface GroupSet {
 }
 
 
-function normalizeTag(tag: string): string {
-    const trimmed = tag.trim();
-    return trimmed.startsWith('#') ? trimmed : `#${trimmed}`;
-}
-
 function createTagGroup(
     s: CustomGroupSettings,
     defaultSort: NoteHierarchySettings['defaultSort'],
 ): TreeGroup {
-    const tag = normalizeTag(s.tag);
+    const filter =
+        s.filter ??
+        (s.tag
+            ? {
+                  type: 'group' as const,
+                  operator: 'and' as const,
+                  conditions: [{ type: 'tag' as const, tag: s.tag }],
+              }
+            : { type: 'group' as const, operator: 'and' as const, conditions: [] });
     return new TreeGroup(
         s.id,
         s.label,
         s.icon,
-        (file: TFile, app) => {
-            const cache = app.metadataCache.getFileCache(file);
-            return cache ? (getAllTags(cache) ?? []).includes(tag) : false;
-        },
+        (file: TFile, app) => matchesGroupFilter(file, app, filter),
         getComparator(s.sort ?? defaultSort),
+        s.ignoreGlobalFilters ?? false,
     );
 }
 

@@ -1,7 +1,88 @@
 import { Plugin, WorkspaceLeaf } from 'obsidian';
 import { NoteTreeView, VIEW_TYPE_NOTE_TREE } from './ui/view';
-import { DEFAULT_SETTINGS, type NoteHierarchySettings } from './settings';
+import {
+    DEFAULT_SETTINGS,
+    type CustomGroupSettings,
+    type GroupFilter,
+    type GroupFilterGroup,
+    type NoteHierarchySettings,
+} from './settings';
 import { NoteHierarchySettingTab } from './ui/settings';
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function normalizeFilter(value: unknown, depth = 0): GroupFilter | null {
+    if (!isRecord(value) || depth > 16) return null;
+    if (value.type === 'group') {
+        const operator = value.operator === 'or' ? 'or' : 'and';
+        const conditions = Array.isArray(value.conditions)
+            ? value.conditions
+                  .map((condition) => normalizeFilter(condition, depth + 1))
+                  .filter((condition): condition is GroupFilter => condition !== null)
+            : [];
+        return { type: 'group', operator, conditions };
+    }
+    if (value.type === 'folder' && typeof value.path === 'string')
+        return { type: 'folder', path: value.path };
+    if (value.type === 'tag' && typeof value.tag === 'string')
+        return { type: 'tag', tag: value.tag };
+    if (value.type === 'property' && typeof value.key === 'string') {
+        const operators = ['exists', 'missing', 'equals', 'not-equals', 'contains'] as const;
+        const operator = operators.includes(value.operator as (typeof operators)[number])
+            ? (value.operator as (typeof operators)[number])
+            : 'exists';
+        return {
+            type: 'property',
+            key: value.key,
+            operator,
+            ...(operator !== 'exists' && operator !== 'missing'
+                ? { value: typeof value.value === 'string' ? value.value : '' }
+                : {}),
+        };
+    }
+    return null;
+}
+
+function normalizeFilterGroup(value: unknown): GroupFilterGroup | null {
+    const filter = normalizeFilter(value);
+    return filter?.type === 'group' ? filter : null;
+}
+
+function normalizeCustomGroups(value: unknown): CustomGroupSettings[] {
+    const groups = Array.isArray(value) ? value : DEFAULT_SETTINGS.customGroups;
+    const ids = new Set<string>();
+    return groups.flatMap((item): CustomGroupSettings[] => {
+        if (!isRecord(item)) return [];
+        let id = typeof item.id === 'string' && item.id.trim()
+            ? item.id.trim()
+            : `custom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+        if (ids.has(id))
+            id = `${id}-${Math.random().toString(36).slice(2, 8)}`;
+        ids.add(id);
+
+        const legacyTag = typeof item.tag === 'string' ? item.tag : undefined;
+        const filter =
+            normalizeFilterGroup(item.filter) ??
+            (legacyTag
+                ? { type: 'group' as const, operator: 'and' as const, conditions: [{ type: 'tag' as const, tag: legacyTag }] }
+                : { type: 'group' as const, operator: 'and' as const, conditions: [] });
+
+        return [{
+            id,
+            label: typeof item.label === 'string' && item.label.trim()
+                ? item.label.trim()
+                : 'Untitled group',
+            icon: typeof item.icon === 'string' && item.icon.trim() ? item.icon.trim() : null,
+            enabled: typeof item.enabled === 'boolean' ? item.enabled : true,
+            filter,
+            ignoreGlobalFilters: item.ignoreGlobalFilters === true,
+            ...(legacyTag ? { tag: legacyTag } : {}),
+            ...(typeof item.sort === 'string' ? { sort: item.sort as CustomGroupSettings['sort'] } : {}),
+        }];
+    });
+}
 
 export default class NoteHierarchy extends Plugin {
     settings: NoteHierarchySettings = DEFAULT_SETTINGS;
@@ -42,7 +123,7 @@ export default class NoteHierarchy extends Plugin {
                     ...saved?.builtinGroups?.orphans,
                 },
             },
-            customGroups: saved?.customGroups ?? DEFAULT_SETTINGS.customGroups,
+            customGroups: normalizeCustomGroups(saved?.customGroups),
         };
 
         this.addSettingTab(new NoteHierarchySettingTab(this.app, this));

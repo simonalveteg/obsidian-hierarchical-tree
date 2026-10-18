@@ -4,12 +4,32 @@ export interface BuiltinGroupSettings {
     sort?: SortId;
 }
 
+export type GroupFilter = GroupFilterGroup | GroupFilterCondition;
+
+export interface GroupFilterGroup {
+    type: 'group';
+    operator: 'and' | 'or';
+    conditions: GroupFilter[];
+}
+
+export type GroupFilterCondition =
+    | { type: 'folder'; path: string }
+    | { type: 'tag'; tag: string }
+    | {
+          type: 'property';
+          key: string;
+          operator: 'exists' | 'missing' | 'equals' | 'not-equals' | 'contains';
+          value?: string;
+      };
+
 export interface CustomGroupSettings {
     id: string;
     label: string;
     icon: string | null;
     enabled: boolean;
-    tag: string;
+    tag?: string;
+    filter?: GroupFilterGroup;
+    ignoreGlobalFilters?: boolean;
     sort?: SortId;
 }
 
@@ -45,6 +65,11 @@ export const DEFAULT_SETTINGS: NoteHierarchySettings = {
             icon: 'leaf',
             enabled: true,
             tag: '#note/fleeting',
+            filter: {
+                type: 'group',
+                operator: 'and',
+                conditions: [{ type: 'tag', tag: '#note/fleeting' }],
+            },
         },
     ],
 };

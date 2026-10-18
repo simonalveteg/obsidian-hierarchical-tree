@@ -5,10 +5,17 @@ import {
     PluginSettingTab,
     Setting,
     TFolder,
+    ToggleComponent,
     type App,
     setIcon,
 } from 'obsidian';
-import type { NoteHierarchySettings } from '../settings';
+import type {
+    CustomGroupSettings,
+    GroupFilterCondition,
+    GroupFilterGroup,
+    NoteHierarchySettings,
+} from '../settings';
+import { IconModal } from './IconModal';
 import { NoteTreeView, VIEW_TYPE_NOTE_TREE } from './view';
 
 class ValuePickerModal extends FuzzySuggestModal<string> {
@@ -30,7 +37,7 @@ class ValuePickerModal extends FuzzySuggestModal<string> {
     }
 
     getItemText(value: string): string {
-        return value;
+        return value || 'Vault root';
     }
 
     onChooseItem(value: string): void {
@@ -48,61 +55,455 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
         super(app, plugin);
     }
 
-    display(): void {
-        const { containerEl } = this;
-        containerEl.empty();
+    display(): void {}
 
-        new Setting(containerEl)
-            .setName('Parent property')
-            .setDesc('Frontmatter property used to link a note to its parent.')
-            .addText((text) =>
-                text
-                    .setPlaceholder('Up')
-                    .setValue(this.plugin.settings.parentKey)
-                    .onChange((value) => {
-                        this.plugin.settings.parentKey = value.trim() || 'up';
-                        void this.saveAndRefresh();
-                    }),
+    getSettingDefinitions() {
+        return [
+            {
+                name: 'Parent property',
+                render: (setting: Setting) => {
+                    setting
+                        .setName('Parent property')
+                        .setDesc('Frontmatter property used to link a note to its parent.')
+                        .addText((text) =>
+                            text
+                                .setPlaceholder('Up')
+                                .setValue(this.plugin.settings.parentKey)
+                                .onChange((value) => {
+                                    this.plugin.settings.parentKey = value.trim() || 'up';
+                                    void this.saveAndRefresh();
+                                }),
+                        );
+                },
+            },
+            {
+                name: 'Included files',
+                render: (setting: Setting) =>
+                    this.renderFilterSetting(
+                        setting,
+                        'Included files',
+                        'When set, only notes matching the selected folders and tags are shown.',
+                        'includedFolders',
+                        'includedTags',
+                    ),
+            },
+            {
+                name: 'Excluded files',
+                render: (setting: Setting) =>
+                    this.renderFilterSetting(
+                        setting,
+                        'Excluded files',
+                        'Notes matching these folders and tags are hidden.',
+                        'excludedFolders',
+                        'excludedTags',
+                    ),
+            },
+            {
+                type: 'group',
+                heading: '',
+                cls: 'note-hierarchy-custom-groups',
+                items: [
+                    {
+                        name: 'Custom groups content',
+                        searchable: false,
+                        render: (setting: Setting) => {
+                            setting.settingEl.empty();
+                            setting.settingEl.addClass('note-hierarchy-custom-groups-content');
+                            this.renderCustomGroups(setting.settingEl);
+                        },
+                    },
+                ],
+            },
+        ];
+    }
+
+    private updateDefinitions(): void {
+        const update = (this as PluginSettingTab & { update?: () => void }).update;
+        update?.call(this);
+    }
+
+    private renderCustomGroups(container: HTMLElement): void {
+        const toolbar = container.createDiv({ cls: 'note-hierarchy-custom-groups-toolbar' });
+        const heading = toolbar.createDiv({
+            cls: 'setting-item-info note-hierarchy-custom-groups-heading',
+        });
+        heading.createDiv({ cls: 'setting-item-name', text: 'Custom groups' });
+        heading.createDiv({
+            cls: 'setting-item-description',
+            text: 'Each custom group appears as its own tree in the sidebar.',
+        });
+        const addButton = toolbar.createEl('button', {
+            cls: 'mod-cta',
+            text: 'Add group',
+            attr: { type: 'button' },
+        });
+        addButton.addEventListener('click', () => {
+            this.plugin.settings.customGroups.push({
+                id: `custom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+                label: 'New group',
+                icon: null,
+                enabled: true,
+                filter: { type: 'group', operator: 'and', conditions: [] },
+            });
+            void this.saveAndRefresh().then(() => this.updateDefinitions());
+        });
+
+        const list = container.createDiv({ cls: 'note-hierarchy-custom-groups-list' });
+        if (this.plugin.settings.customGroups.length === 0) {
+            list.createDiv({
+                cls: 'note-hierarchy-filter-empty',
+                text: 'No custom groups yet.',
+            });
+            return;
+        }
+        for (const group of this.plugin.settings.customGroups)
+            this.renderCustomGroup(list, group);
+    }
+
+    private renderCustomGroup(
+        container: HTMLElement,
+        group: CustomGroupSettings,
+    ): void {
+        const card = container.createDiv({ cls: 'note-hierarchy-custom-group' });
+        const header = card.createDiv({ cls: 'note-hierarchy-group-header' });
+        const enabled = header.createEl('input', {
+            type: 'checkbox',
+            cls: 'note-hierarchy-group-checkbox',
+            attr: {
+                'aria-label': `Enable ${group.label || 'custom group'}`,
+                title: 'Enable group',
+            },
+        });
+        enabled.checked = group.enabled;
+        enabled.addEventListener('change', () => {
+            group.enabled = enabled.checked;
+            void this.saveAndRefresh();
+        });
+
+        const iconButton = header.createEl('button', {
+            cls: 'clickable-icon note-hierarchy-group-icon-button',
+            attr: {
+                type: 'button',
+                title: 'Choose group icon',
+                'aria-label': 'Choose group icon',
+            },
+        });
+        setIcon(iconButton, group.icon ?? 'plus');
+        iconButton.addEventListener('click', () =>
+            IconModal.choose(this.app, group.icon, (icon) => {
+                group.icon = icon;
+                void this.saveAndRefresh().then(() => this.updateDefinitions());
+            }),
+        );
+
+        const nameInput = header.createEl('input', {
+            type: 'text',
+            cls: 'note-hierarchy-group-name',
+            value: group.label,
+            attr: { placeholder: 'Group name', 'aria-label': 'Group name' },
+        });
+        nameInput.addEventListener('input', () => {
+            group.label = nameInput.value;
+            void this.saveAndRefresh();
+        });
+
+        const deleteButton = header.createEl('button', {
+            cls: 'clickable-icon note-hierarchy-group-delete',
+            attr: {
+                type: 'button',
+                title: 'Delete group',
+                'aria-label': `Delete ${group.label || 'custom group'}`,
+            },
+        });
+        setIcon(deleteButton, 'trash');
+        deleteButton.addEventListener('click', () => {
+            this.plugin.settings.customGroups = this.plugin.settings.customGroups.filter(
+                (candidate) => candidate.id !== group.id,
             );
+            void this.saveAndRefresh().then(() => this.updateDefinitions());
+        });
 
-        this.renderFilterSetting(
-            containerEl,
-            'Included files',
-            'When set, only notes matching the selected folders and tags are shown.',
-            'includedFolders',
-            'includedTags',
-            () => this.addFolder('includedFolders'),
-            () => this.addTag('includedTags'),
-        );
+        const options = card.createDiv({ cls: 'note-hierarchy-group-options' });
+        const globalLabel = options.createSpan({
+            text: 'Ignore global filters',
+        });
+        globalLabel.setAttribute('id', `group-global-${group.id}`);
+        const globalToggle = options.createDiv({
+            cls: 'note-hierarchy-group-global-toggle',
+            attr: { 'aria-labelledby': `group-global-${group.id}` },
+        });
+        new ToggleComponent(globalToggle)
+            .setValue(group.ignoreGlobalFilters ?? false)
+            .onChange((ignore) => {
+                group.ignoreGlobalFilters = ignore;
+                void this.saveAndRefresh();
+            });
 
-        this.renderFilterSetting(
-            containerEl,
-            'Excluded files',
-            'Notes matching these folders and tags are hidden.',
-            'excludedFolders',
-            'excludedTags',
-            () => this.addFolder('excludedFolders'),
-            () => this.addTag('excludedTags'),
-        );
+        group.filter ??= {
+            type: 'group',
+            operator: 'and',
+            conditions: group.tag
+                ? [{ type: 'tag', tag: group.tag }]
+                : [],
+        };
+        const filterSection = card.createDiv({ cls: 'note-hierarchy-group-filter' });
+        this.renderFilterGroup(filterSection, group.filter).append(options);
+    }
+
+    private renderFilterGroup(
+        container: HTMLElement,
+        filter: GroupFilterGroup,
+        nested = false,
+        onRemove?: () => void,
+    ): HTMLDivElement {
+        const groupEl = container.createDiv({
+            cls: nested
+                ? 'note-hierarchy-filter-group is-nested'
+                : 'note-hierarchy-filter-group',
+        });
+        const toolbar = groupEl.createDiv({ cls: 'note-hierarchy-filter-toolbar' });
+        if (nested)
+            toolbar.createSpan({
+                cls: 'note-hierarchy-filter-group-label',
+                text: 'Group',
+            });
+        const logic = toolbar.createDiv({
+            cls: 'note-hierarchy-filter-logic',
+            attr: { role: 'group', 'aria-label': 'How conditions are combined' },
+        });
+        logic.createSpan({ text: 'Match' });
+        const logicChoices: HTMLButtonElement[] = [];
+        for (const [operator, label] of [
+            ['and', 'all'],
+            ['or', 'any'],
+        ] as const) {
+            const choice = logic.createEl('button', {
+                cls: 'note-hierarchy-filter-logic-choice',
+                text: label,
+                attr: { type: 'button', 'aria-pressed': String(filter.operator === operator) },
+            });
+            logicChoices.push(choice);
+            choice.addEventListener('click', () => {
+                filter.operator = operator;
+                for (const [index, candidate] of logicChoices.entries())
+                    candidate.setAttribute(
+                        'aria-pressed',
+                        String((index === 0 ? 'and' : 'or') === operator),
+                    );
+                void this.saveAndRefresh();
+            });
+        }
+
+        if (onRemove) {
+            const remove = toolbar.createEl('button', {
+                cls: 'clickable-icon note-hierarchy-filter-remove',
+                attr: {
+                    type: 'button',
+                    title: 'Remove condition group',
+                    'aria-label': 'Remove condition group',
+                },
+            });
+            setIcon(remove, 'trash');
+            remove.addEventListener('click', onRemove);
+        }
+
+        if (filter.conditions.length === 0) {
+            groupEl.createDiv({
+                cls: 'note-hierarchy-filter-empty',
+                text: nested ? 'No conditions yet' : 'All notes match until conditions are added.',
+            });
+        }
+
+        for (const [index, condition] of filter.conditions.entries()) {
+            if (condition.type === 'group') {
+                this.renderFilterGroup(groupEl, condition, true, () => {
+                    filter.conditions.splice(index, 1);
+                    void this.saveAndRefresh().then(() => this.updateDefinitions());
+                });
+            } else {
+                this.renderFilterCondition(groupEl, filter, condition, index);
+            }
+        }
+
+        const addRow = groupEl.createDiv({ cls: 'note-hierarchy-filter-add-row' });
+        const addButton = addRow.createEl('button', {
+            cls: 'mod-cta note-hierarchy-filter-add',
+            text: 'Add condition',
+            attr: { type: 'button' },
+        });
+        addButton.addEventListener('click', () => {
+            addButton.remove();
+            const selector = addRow.createEl('select', {
+                cls: 'dropdown note-hierarchy-filter-new-type',
+                attr: { 'aria-label': 'Choose what to match' },
+            });
+            selector.createEl('option', { value: '', text: 'Choose what to match...' });
+            selector.createEl('option', { value: 'folder', text: 'Folder' });
+            selector.createEl('option', { value: 'tag', text: 'Tag' });
+            selector.createEl('option', { value: 'property', text: 'Frontmatter property' });
+            selector.createEl('option', { value: 'group', text: 'Condition group' });
+            selector.focus();
+            selector.addEventListener('change', () => {
+                const append = (condition: GroupFilterCondition | GroupFilterGroup) => {
+                    filter.conditions.push(condition);
+                    void this.saveAndRefresh().then(() => this.updateDefinitions());
+                };
+                if (selector.value === 'folder')
+                    this.chooseGroupFolder((path) => append({ type: 'folder', path }));
+                else if (selector.value === 'tag')
+                    this.chooseGroupTag((tag) => append({ type: 'tag', tag }));
+                else if (selector.value === 'property')
+                    append({ type: 'property', key: '', operator: 'exists' });
+                else if (selector.value === 'group')
+                    append({ type: 'group', operator: 'and', conditions: [] });
+                else {
+                    selector.remove();
+                    addRow.append(addButton);
+                }
+            });
+        });
+        return toolbar;
+    }
+
+    private renderFilterCondition(
+        container: HTMLElement,
+        filter: GroupFilterGroup,
+        condition: GroupFilterCondition,
+        index: number,
+    ): void {
+        const row = container.createDiv({ cls: 'note-hierarchy-filter-condition' });
+        row.classList.toggle('is-property', condition.type === 'property');
+        row.createSpan({
+            cls: 'note-hierarchy-filter-kind',
+            text:
+                condition.type === 'folder'
+                    ? 'Folder'
+                    : condition.type === 'tag'
+                      ? 'Tag'
+                      : 'Property',
+        });
+
+        if (condition.type === 'folder' || condition.type === 'tag') {
+            const value = row.createEl('button', {
+                cls: 'note-hierarchy-filter-value',
+                text:
+                    condition.type === 'folder'
+                        ? condition.path || 'Vault root'
+                        : condition.tag,
+                attr: { type: 'button' },
+            });
+            value.addEventListener('click', () => {
+                const update = (selection: string) => {
+                    if (condition.type === 'folder') condition.path = selection;
+                    else condition.tag = selection;
+                    void this.saveAndRefresh().then(() => this.updateDefinitions());
+                };
+                if (condition.type === 'folder') this.chooseGroupFolder(update);
+                else this.chooseGroupTag(update);
+            });
+        } else {
+            const key = row.createEl('input', {
+                type: 'text',
+                cls: 'setting-input note-hierarchy-filter-key',
+                value: condition.key,
+                attr: { placeholder: 'Property key', 'aria-label': 'Property key' },
+            });
+            key.addEventListener('input', () => {
+                condition.key = key.value;
+                void this.saveAndRefresh();
+            });
+
+            const operator = row.createEl('select', {
+                cls: 'dropdown note-hierarchy-filter-property-operator',
+                attr: { 'aria-label': 'Property operator' },
+            });
+            for (const [value, label] of [
+                ['exists', 'Exists'],
+                ['missing', 'Missing'],
+                ['equals', 'Equals'],
+                ['not-equals', 'Does not equal'],
+                ['contains', 'Contains'],
+            ])
+                operator.createEl('option', { value, text: label });
+            operator.value = condition.operator;
+            operator.addEventListener('change', () => {
+                condition.operator = operator.value as typeof condition.operator;
+                if (operator.value === 'exists' || operator.value === 'missing')
+                    delete condition.value;
+                else condition.value ??= '';
+                void this.saveAndRefresh().then(() => this.updateDefinitions());
+            });
+
+            if (condition.operator !== 'exists' && condition.operator !== 'missing') {
+                const value = row.createEl('input', {
+                    type: 'text',
+                    cls: 'setting-input note-hierarchy-filter-property-value',
+                    value: condition.value ?? '',
+                    attr: { placeholder: 'Value', 'aria-label': 'Property value' },
+                });
+                value.addEventListener('input', () => {
+                    condition.value = value.value;
+                    void this.saveAndRefresh();
+                });
+            }
+        }
+
+        const remove = row.createEl('button', {
+            cls: 'clickable-icon note-hierarchy-filter-remove',
+            attr: {
+                type: 'button',
+                title: 'Remove condition',
+                'aria-label': 'Remove condition',
+            },
+        });
+        setIcon(remove, 'x');
+        remove.addEventListener('click', () => {
+            filter.conditions.splice(index, 1);
+            void this.saveAndRefresh().then(() => this.updateDefinitions());
+        });
+    }
+
+    private chooseGroupFolder(onChoose: (path: string) => void): void {
+        const folders = this.app.vault
+            .getAllLoadedFiles()
+            .filter((file): file is TFolder => file instanceof TFolder)
+            .map((folder) => folder.path)
+            .concat('')
+            .sort((left, right) => left.localeCompare(right));
+        new ValuePickerModal(this.app, 'Choose a folder', folders, onChoose).open();
+    }
+
+    private chooseGroupTag(onChoose: (tag: string) => void): void {
+        const tags = new Set<string>();
+        for (const file of this.app.vault.getMarkdownFiles()) {
+            const cache = this.app.metadataCache.getFileCache(file);
+            for (const tag of cache ? getAllTags(cache) ?? [] : []) tags.add(tag);
+        }
+        new ValuePickerModal(
+            this.app,
+            'Choose a tag',
+            [...tags].sort((left, right) => left.localeCompare(right)),
+            onChoose,
+        ).open();
     }
 
     private renderFilterSetting(
-        container: HTMLElement,
+        setting: Setting,
         title: string,
         description: string,
         folderKey: 'includedFolders' | 'excludedFolders',
         tagKey: 'includedTags' | 'excludedTags',
-        addFolder: () => void,
-        addTag: () => void,
     ): void {
-        const setting = new Setting(container)
+        setting
             .setName(title)
             .setDesc(description)
             .addButton((button) =>
-                button.setButtonText('Add folder').onClick(addFolder),
+                button
+                    .setButtonText('Add folder')
+                    .onClick(() => this.addFolder(folderKey)),
             )
             .addButton((button) =>
-                button.setButtonText('Add tag').onClick(addTag),
+                button.setButtonText('Add tag').onClick(() => this.addTag(tagKey)),
             );
         setting.settingEl.addClass('note-hierarchy-exclusion-setting');
 
@@ -169,7 +570,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             folders,
             (folder) => {
                 this.plugin.settings[key].push(folder);
-                void this.saveAndRefresh().then(() => this.display());
+                void this.saveAndRefresh().then(() => this.updateDefinitions());
             },
         ).open();
     }
@@ -192,7 +593,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             values,
             (tag) => {
                 this.plugin.settings[key].push(tag);
-                void this.saveAndRefresh().then(() => this.display());
+                void this.saveAndRefresh().then(() => this.updateDefinitions());
             },
         ).open();
     }
@@ -205,7 +606,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             (item) => item !== value,
         );
         await this.saveAndRefresh();
-        this.display();
+        this.updateDefinitions();
     }
 
     private async saveAndRefresh(): Promise<void> {
