@@ -15,6 +15,8 @@ export interface CustomGroupSettings {
 
 export interface NoteHierarchySettings {
     parentKey: string;
+    includedFolders: string[];
+    includedTags: string[];
     excludedFolders: string[];
     excludedTags: string[];
     defaultSort: SortId;
@@ -27,6 +29,8 @@ export interface NoteHierarchySettings {
 
 export const DEFAULT_SETTINGS: NoteHierarchySettings = {
     parentKey: 'up',
+    includedFolders: [],
+    includedTags: [],
     excludedFolders: [],
     excludedTags: [],
     defaultSort: SortType.ModifiedDesc,

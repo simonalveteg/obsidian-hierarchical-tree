@@ -5,36 +5,53 @@ function normalizeTag(tag: string): string {
     return trimmed ? `#${trimmed}`.toLocaleLowerCase() : '';
 }
 
-function matchesTag(tag: string, excludedTag: string): boolean {
-    return tag === excludedTag || tag.startsWith(`${excludedTag}/`);
+function matchesTag(tag: string, selectedTag: string): boolean {
+    return tag === selectedTag || tag.startsWith(`${selectedTag}/`);
 }
 
-export function isExcludedNote(
+function matchesFolder(folderPath: string, selectedFolder: string): boolean {
+    const path = selectedFolder.replace(/\/$/, '');
+    return (
+        path.length > 0 &&
+        (folderPath === path || folderPath.startsWith(`${path}/`))
+    );
+}
+
+export function isNoteHidden(
     app: App,
     file: TFile,
+    includedFolders: string[],
+    includedTags: string[],
     excludedFolders: string[],
     excludedTags: string[],
 ): boolean {
     const folderPath = file.parent?.path ?? '';
-    if (
-        excludedFolders.some((excluded) => {
-            const path = excluded.replace(/\/$/, '');
-            return (
-                path.length > 0 &&
-                (folderPath === path || folderPath.startsWith(`${path}/`))
-            );
-        })
-    )
-        return true;
-
     const cache = app.metadataCache.getFileCache(file);
     const tags = (cache ? getAllTags(cache) ?? [] : [])
         .map(normalizeTag)
         .filter(Boolean);
-    const normalizedExcludedTags = excludedTags
-        .map(normalizeTag)
-        .filter(Boolean);
-    return tags.some((tag) =>
-        normalizedExcludedTags.some((excluded) => matchesTag(tag, excluded)),
-    );
+    const normalizedIncludedTags = includedTags.map(normalizeTag).filter(Boolean);
+    const normalizedExcludedTags = excludedTags.map(normalizeTag).filter(Boolean);
+
+    if (excludedFolders.some((folder) => matchesFolder(folderPath, folder)))
+        return true;
+    if (
+        tags.some((tag) =>
+            normalizedExcludedTags.some((excluded) => matchesTag(tag, excluded)),
+        )
+    )
+        return true;
+    if (
+        includedFolders.length > 0 &&
+        !includedFolders.some((folder) => matchesFolder(folderPath, folder))
+    )
+        return true;
+    if (
+        normalizedIncludedTags.length > 0 &&
+        !tags.some((tag) =>
+            normalizedIncludedTags.some((included) => matchesTag(tag, included)),
+        )
+    )
+        return true;
+    return false;
 }

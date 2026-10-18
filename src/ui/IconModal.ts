@@ -85,7 +85,10 @@ export class IconModal extends Modal {
         if (this.adjustSelection) {
             new ButtonComponent(footer)
                 .setButtonText('Adjust selection')
-                .onClick(this.adjustSelection);
+                .onClick(() => {
+                    this.close();
+                    this.adjustSelection?.();
+                });
         }
 
         footer.createDiv({ cls: 'note-tree-icon-spacer' });

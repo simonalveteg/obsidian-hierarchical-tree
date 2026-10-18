@@ -10,7 +10,7 @@ import {
 import { mount, unmount } from 'svelte';
 import { buildParentIndex, type NoteRef, type ParentIndex } from '../core/notes';
 import { buildRoots, collectFiles, type TreeNode } from '../core/tree';
-import { isExcludedNote } from '../core/exclusions';
+import { isNoteHidden } from '../core/exclusions';
 import { canDrop, topLevelNotes, tryDrop } from '../actions/reparent';
 import { ActionSource, type Env } from '../actions/selection';
 import type { NoteHierarchySettings } from '../settings';
@@ -442,9 +442,11 @@ export class NoteTreeView extends ItemView {
             this.app,
             files.filter(
                 (file) =>
-                    !isExcludedNote(
+                    !isNoteHidden(
                         this.app,
                         file,
+                        this.settings.includedFolders,
+                        this.settings.includedTags,
                         this.settings.excludedFolders,
                         this.settings.excludedTags,
                     ),

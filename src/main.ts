@@ -12,6 +12,16 @@ export default class NoteHierarchy extends Plugin {
         this.settings = {
             ...DEFAULT_SETTINGS,
             ...saved,
+            includedFolders: Array.isArray(saved?.includedFolders)
+                ? saved.includedFolders.filter(
+                      (folder): folder is string => typeof folder === 'string',
+                  )
+                : DEFAULT_SETTINGS.includedFolders,
+            includedTags: Array.isArray(saved?.includedTags)
+                ? saved.includedTags.filter(
+                      (tag): tag is string => typeof tag === 'string',
+                  )
+                : DEFAULT_SETTINGS.includedTags,
             excludedFolders: Array.isArray(saved?.excludedFolders)
                 ? saved.excludedFolders.filter(
                       (folder): folder is string => typeof folder === 'string',

@@ -65,50 +65,72 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                     }),
             );
 
-        this.renderExclusionSetting(
+        this.renderFilterSetting(
             containerEl,
-            'Excluded folders',
-            'Notes in these folders and their subfolders are hidden.',
-            'excludedFolders',
-            'Add folder',
-            () => this.addFolder(),
+            'Included files',
+            'When set, only notes matching the selected folders and tags are shown.',
+            'includedFolders',
+            'includedTags',
+            () => this.addFolder('includedFolders'),
+            () => this.addTag('includedTags'),
         );
 
-        this.renderExclusionSetting(
+        this.renderFilterSetting(
             containerEl,
-            'Excluded tags',
-            'Notes with these tags or nested tags are hidden from every group.',
+            'Excluded files',
+            'Notes matching these folders and tags are hidden.',
+            'excludedFolders',
             'excludedTags',
-            'Add tag',
-            () => this.addTag(),
+            () => this.addFolder('excludedFolders'),
+            () => this.addTag('excludedTags'),
         );
     }
 
-    private renderExclusionSetting(
+    private renderFilterSetting(
         container: HTMLElement,
         title: string,
         description: string,
-        key: 'excludedFolders' | 'excludedTags',
-        addLabel: string,
-        add: () => void,
+        folderKey: 'includedFolders' | 'excludedFolders',
+        tagKey: 'includedTags' | 'excludedTags',
+        addFolder: () => void,
+        addTag: () => void,
     ): void {
         const setting = new Setting(container)
             .setName(title)
             .setDesc(description)
             .addButton((button) =>
-                button.setButtonText(addLabel).onClick(add),
+                button.setButtonText('Add folder').onClick(addFolder),
+            )
+            .addButton((button) =>
+                button.setButtonText('Add tag').onClick(addTag),
             );
         setting.settingEl.addClass('note-hierarchy-exclusion-setting');
 
-        const values = this.plugin.settings[key];
+        const values = [
+            ...this.plugin.settings[folderKey].map((value) => ({
+                value,
+                key: folderKey,
+                icon: 'folder',
+            })),
+            ...this.plugin.settings[tagKey].map((value) => ({
+                value,
+                key: tagKey,
+                icon: 'tag',
+            })),
+        ];
         if (values.length === 0) return;
 
         const list = setting.descEl.createDiv({
             cls: 'note-hierarchy-exclusion-list',
             attr: { 'aria-label': `${title} selected` },
         });
-        for (const value of values) {
+        for (const { value, key, icon } of values) {
             const item = list.createDiv({ cls: 'note-hierarchy-exclusion-item' });
+            const typeIcon = item.createSpan({
+                cls: 'note-hierarchy-exclusion-icon',
+                attr: { 'aria-hidden': 'true' },
+            });
+            setIcon(typeIcon, icon);
             item.createSpan({
                 cls: 'note-hierarchy-exclusion-value',
                 text: value,
@@ -128,7 +150,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
         }
     }
 
-    private addFolder(): void {
+    private addFolder(key: 'includedFolders' | 'excludedFolders'): void {
         const folders = this.app.vault
             .getAllLoadedFiles()
             .filter((file): file is TFolder => file instanceof TFolder)
@@ -136,21 +158,23 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             .filter(Boolean)
             .filter(
                 (folder) =>
-                    !this.plugin.settings.excludedFolders.includes(folder),
+                        !this.plugin.settings[key].includes(folder),
             )
             .sort((left, right) => left.localeCompare(right));
         new ValuePickerModal(
             this.app,
-            'Choose a folder to exclude',
+            key === 'includedFolders'
+                ? 'Choose a folder to include'
+                : 'Choose a folder to exclude',
             folders,
             (folder) => {
-                this.plugin.settings.excludedFolders.push(folder);
+                this.plugin.settings[key].push(folder);
                 void this.saveAndRefresh().then(() => this.display());
             },
         ).open();
     }
 
-    private addTag(): void {
+    private addTag(key: 'includedTags' | 'excludedTags'): void {
         const tags = new Set<string>();
         for (const file of this.app.vault.getMarkdownFiles()) {
             const cache = this.app.metadataCache.getFileCache(file);
@@ -158,21 +182,23 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                 tags.add(tag);
         }
         const values = [...tags]
-            .filter((tag) => !this.plugin.settings.excludedTags.includes(tag))
+            .filter((tag) => !this.plugin.settings[key].includes(tag))
             .sort((left, right) => left.localeCompare(right));
         new ValuePickerModal(
             this.app,
-            'Choose a tag to exclude',
+            key === 'includedTags'
+                ? 'Choose a tag to include'
+                : 'Choose a tag to exclude',
             values,
             (tag) => {
-                this.plugin.settings.excludedTags.push(tag);
+                this.plugin.settings[key].push(tag);
                 void this.saveAndRefresh().then(() => this.display());
             },
         ).open();
     }
 
     private async removeValue(
-        key: 'excludedFolders' | 'excludedTags',
+        key: 'includedFolders' | 'includedTags' | 'excludedFolders' | 'excludedTags',
         value: string,
     ): Promise<void> {
         this.plugin.settings[key] = this.plugin.settings[key].filter(
