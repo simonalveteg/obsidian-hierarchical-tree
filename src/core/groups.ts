@@ -14,6 +14,7 @@ export class TreeGroup {
             SortType.ModifiedDesc
         ].compare,
         public readonly ignoreGlobalFilters = false,
+        public readonly includeDescendants = false,
     ) {}
 }
 
@@ -44,6 +45,7 @@ function createTagGroup(
         (file: TFile, app) => matchesGroupFilter(file, app, filter),
         getComparator(s.sort ?? defaultSort),
         s.ignoreGlobalFilters ?? false,
+        s.includeDescendants ?? false,
     );
 }
 

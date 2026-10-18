@@ -127,8 +127,31 @@ export function buildRoots(
         });
     for (const group of custom) {
         const groupFiles = group.ignoreGlobalFilters ? allFiles : files;
+        const matchingFiles = groupFiles.filter((file) => group.filter(file, app));
+        const includedPaths = new Set(matchingFiles.map((file) => file.path));
+        if (group.includeDescendants && includedPaths.size > 0) {
+            const filesByPath = new Map(groupFiles.map((file) => [file.path, file]));
+            const childrenByParent = new Map<string, string[]>();
+            for (const file of groupFiles) {
+                for (const parent of parentIndex.get(file.path) ?? []) {
+                    if (!filesByPath.has(parent.path)) continue;
+                    const children = childrenByParent.get(parent.path);
+                    if (children) children.push(file.path);
+                    else childrenByParent.set(parent.path, [file.path]);
+                }
+            }
+            const pending = [...includedPaths];
+            while (pending.length > 0) {
+                const parentPath = pending.pop()!;
+                for (const childPath of childrenByParent.get(parentPath) ?? []) {
+                    if (includedPaths.has(childPath)) continue;
+                    includedPaths.add(childPath);
+                    pending.push(childPath);
+                }
+            }
+        }
         const result = buildForest(
-            groupFiles.filter((file) => group.filter(file, app)),
+            groupFiles.filter((file) => includedPaths.has(file.path)),
             parentIndex,
             group.compare,
             false,

@@ -30,6 +30,7 @@ export interface CustomGroupSettings {
     tag?: string;
     filter?: GroupFilterGroup;
     ignoreGlobalFilters?: boolean;
+    includeDescendants?: boolean;
     sort?: SortId;
 }
 

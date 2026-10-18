@@ -299,6 +299,21 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                 void this.saveAndRefresh();
             });
 
+        const descendantsLabel = options.createSpan({
+            text: 'Include all descendants',
+        });
+        descendantsLabel.setAttribute('id', `group-descendants-${group.id}`);
+        const descendantsToggle = options.createDiv({
+            cls: 'note-hierarchy-group-descendants-toggle',
+            attr: { 'aria-labelledby': `group-descendants-${group.id}` },
+        });
+        new ToggleComponent(descendantsToggle)
+            .setValue(group.includeDescendants ?? false)
+            .onChange((include) => {
+                group.includeDescendants = include;
+                void this.saveAndRefresh();
+            });
+
         group.filter ??= {
             type: 'group',
             operator: 'and',

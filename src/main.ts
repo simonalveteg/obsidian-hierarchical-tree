@@ -78,6 +78,7 @@ function normalizeCustomGroups(value: unknown): CustomGroupSettings[] {
             enabled: typeof item.enabled === 'boolean' ? item.enabled : true,
             filter,
             ignoreGlobalFilters: item.ignoreGlobalFilters === true,
+            includeDescendants: item.includeDescendants === true,
             ...(legacyTag ? { tag: legacyTag } : {}),
             ...(typeof item.sort === 'string' ? { sort: item.sort as CustomGroupSettings['sort'] } : {}),
         }];
