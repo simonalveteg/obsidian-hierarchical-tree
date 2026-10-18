@@ -135,14 +135,13 @@ export function buildRoots(
             `group:${group.id}`,
             icons,
         );
-        if (result.nodes.length)
-            roots.push({
-                kind: 'group',
-                key: `group:${group.id}`,
-                group,
-                children: result.nodes,
-                icon: group.icon,
-            });
+        roots.push({
+            kind: 'group',
+            key: `group:${group.id}`,
+            group,
+            children: result.nodes,
+            icon: group.icon,
+        });
     }
     return roots;
 }

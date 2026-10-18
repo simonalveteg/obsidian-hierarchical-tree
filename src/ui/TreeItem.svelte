@@ -43,10 +43,14 @@
             ? searchRows.length > 0
             : !flatSearch && node.children.length > 0,
     );
+    const isEmptyGroup = $derived(
+        node.kind === 'group' && searchRows === undefined && !hasChildren,
+    );
+    const expandable = $derived(hasChildren || isEmptyGroup);
     const childrenCount = $derived(
         searchRows !== undefined
             ? searchRows.length || ''
-            : hasChildren
+            : expandable
               ? node.children.length
               : '',
     );
@@ -148,7 +152,7 @@
         } else if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault();
             onClick();
-        } else if (event.key === 'ArrowRight' && hasChildren) {
+        } else if (event.key === 'ArrowRight' && expandable) {
             event.preventDefault();
             if (!expanded) setExpanded(true);
             else focusRow(rows[index + 1]);
@@ -237,7 +241,7 @@
     data-key={node.key}
     aria-level={level}
     aria-selected={isSelected}
-    aria-expanded={hasChildren ? expanded : undefined}
+    aria-expanded={expandable ? expanded : undefined}
     onclick={handleItemClick}
     oncontextmenu={handleContextMenu}
     onkeydown={onKeydown}
@@ -260,14 +264,14 @@
         style:--level={level - 1}
         draggable={file !== null}
     >
-        {#if hasChildren}
+        {#if expandable || node.kind === 'group'}
             <span
                 class="note-tree-chevron note-tree-icon"
-                class:is-expanded={expanded}
+                class:is-expanded={expanded && expandable}
                 aria-hidden="true"
                 onclick={(event) => {
                     event.stopPropagation();
-                    toggle();
+                    if (expandable) toggle();
                 }}
                 use:chevron
             ></span>
@@ -286,7 +290,11 @@
         >
         <span class="note-tree-count" aria-hidden="true">{childrenCount}</span>
     </div>
-    {#if hasChildren && expanded}
+    {#if isEmptyGroup && expanded}
+        <div class="note-tree-empty" style:--level={level}>
+            No matching notes
+        </div>
+    {:else if hasChildren && expanded}
         <div role="group">
             {#each children as child (child.key)}
                 <TreeItem
