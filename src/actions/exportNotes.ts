@@ -1,9 +1,11 @@
-import { zipSync, strToU8 } from 'fflate';
+import { AsyncZipDeflate, Zip, strToU8 } from 'fflate';
 import type { ReferenceCache, TFile } from 'obsidian';
 import { UiSection, UiTarget, type ActionDef, type Env, type Selection } from './actionTypes';
 import { getSelectedSubtreeFiles } from './selectedNotes';
 import { DescendantSelectionModal } from '../ui/DescendantSelectionModal';
+import { ExportAttachmentsModal } from '../ui/ExportAttachmentsModal';
 import { NoteActionModal } from '../ui/NoteActionModal';
+import { ProgressNotice } from '../ui/ProgressNotice';
 import { SelectionOperation } from '../ui/selectionOperation';
 
 type ExportFile = { path: string; content: string | Uint8Array };
@@ -16,7 +18,7 @@ export const downloadZipAction: ActionDef = {
     run(selection, env) {
         const roots = getSelectionFiles(selection);
         if (roots.length === 0) return;
-        const onConfirm = (files: TFile[]) => downloadZip(files, env);
+        const onConfirm = (files: TFile[]) => selectAttachments(files, env);
         openExportSelection(roots, env, onConfirm);
     },
 };
@@ -31,7 +33,7 @@ function getSelectionFiles(selection: Selection): TFile[] {
 function openExportSelection(
     roots: TFile[],
     env: Env,
-    onConfirm: (files: TFile[]) => Promise<void>,
+    onConfirm: (files: TFile[]) => void,
 ): void {
     const candidates = getSelectedSubtreeFiles(roots, env);
     if (roots.length === 1) {
@@ -57,8 +59,44 @@ function openExportSelection(
     ).open();
 }
 
-async function buildExportFiles(files: TFile[], env: Env): Promise<ExportFile[]> {
+function linkedAttachments(files: TFile[], env: Env): TFile[] {
+    const attachments = new Map<string, TFile>();
+    for (const file of files) {
+        const cache = env.app.metadataCache.getFileCache(file);
+        for (const reference of [...(cache?.links ?? []), ...(cache?.embeds ?? [])]) {
+            const destination = env.app.metadataCache.getFirstLinkpathDest(
+                reference.link.split(/[#^]/, 1)[0] ?? reference.link,
+                file.path,
+            );
+            if (destination && destination.extension.toLowerCase() !== 'md')
+                attachments.set(destination.path, destination);
+        }
+    }
+    return [...attachments.values()].sort((a, b) => a.path.localeCompare(b.path));
+}
+
+function selectAttachments(files: TFile[], env: Env): void {
+    const attachments = linkedAttachments(files, env);
+    if (attachments.length === 0) {
+        void downloadZip(files, [], env);
+        return;
+    }
+    new ExportAttachmentsModal(
+        env.app,
+        attachments,
+        (included) => downloadZip(files, included, env),
+        () => env.ui.notice('Export cancelled'),
+    ).open();
+}
+
+async function buildExportFiles(
+    files: TFile[],
+    includedAttachments: TFile[],
+    env: Env,
+    progress: ProgressNotice,
+): Promise<ExportFile[]> {
     const selected = new Map(files.map((file) => [file.path, file]));
+    const included = new Set(includedAttachments.map((file) => file.path));
     const attachments = new Map<string, TFile>();
     const contents = new Map<string, string>();
     const rewrites = new Map<string, Array<{
@@ -90,7 +128,8 @@ async function buildExportFiles(files: TFile[], env: Env): Promise<ExportFile[]>
             );
             if (!destination) continue;
             if (destination.extension.toLowerCase() !== 'md') {
-                attachments.set(destination.path, destination);
+                if (included.has(destination.path))
+                    attachments.set(destination.path, destination);
             }
             if (
                 !selected.has(destination.path) &&
@@ -107,6 +146,7 @@ async function buildExportFiles(files: TFile[], env: Env): Promise<ExportFile[]>
         }
 
         rewrites.set(file.path, fileRewrites);
+        await progress.advance('Reading notes...');
     }
 
     const exported: ExportFile[] = [];
@@ -122,6 +162,7 @@ async function buildExportFiles(files: TFile[], env: Env): Promise<ExportFile[]>
             path: attachment.path,
             content: new Uint8Array(await env.app.vault.readBinary(attachment)),
         });
+        await progress.advance('Reading attachments...');
     }
     return normalizeExportFiles(exported);
 }
@@ -205,15 +246,23 @@ function normalizeExportFiles(files: ExportFile[]): ExportFile[] {
     return [...byPath.values()];
 }
 
-async function downloadZip(files: TFile[], env: Env): Promise<void> {
+async function downloadZip(
+    files: TFile[],
+    includedAttachments: TFile[],
+    env: Env,
+): Promise<void> {
+    const progress = new ProgressNotice(
+        'Preparing ZIP...',
+        2 * (files.length + includedAttachments.length),
+    );
     try {
-        const exportFiles = await buildExportFiles(files, env);
-        const archive: Record<string, Uint8Array> = {};
-        for (const file of exportFiles)
-            archive[file.path] = typeof file.content === 'string'
-                ? strToU8(file.content)
-                : file.content;
-        const blob = new Blob([zipSync(archive)], { type: 'application/zip' });
+        const exportFiles = await buildExportFiles(
+            files,
+            includedAttachments,
+            env,
+            progress,
+        );
+        const blob = await compressFiles(exportFiles, progress);
         const url = URL.createObjectURL(blob);
         const anchor = document.body.createEl('a');
         anchor.href = url;
@@ -221,11 +270,54 @@ async function downloadZip(files: TFile[], env: Env): Promise<void> {
         anchor.click();
         anchor.remove();
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-        env.ui.notice(`Prepared ${files.length} ${files.length === 1 ? 'note' : 'notes'} for download`);
+        const notes = `${files.length} ${files.length === 1 ? 'note' : 'notes'}`;
+        const extras = includedAttachments.length
+            ? ` and ${includedAttachments.length} ${includedAttachments.length === 1 ? 'attachment' : 'attachments'}`
+            : '';
+        env.ui.notice(`Prepared ${notes}${extras} for download`);
     } catch (error) {
         console.error('ZIP export failed', error);
         env.ui.notice(error instanceof Error ? error.message : 'Could not create ZIP export');
+    } finally {
+        progress.hide();
     }
+}
+
+async function compressFiles(
+    files: ExportFile[],
+    progress: ProgressNotice,
+): Promise<Blob> {
+    const chunks: Uint8Array[] = [];
+    let fail: (error: Error) => void = () => undefined;
+    const failed = new Promise<never>((_, reject) => { fail = reject; });
+    const zip = new Zip((error, chunk) => {
+        if (error) fail(error);
+        else chunks.push(chunk);
+    });
+    const compress = async () => {
+        for (const file of files) {
+            const entry = new AsyncZipDeflate(file.path);
+            zip.add(entry);
+            // Zip.add installs its own ondata; wrap it to observe per-file completion.
+            const entryDone = new Promise<void>((resolve) => {
+                const handler = entry.ondata;
+                entry.ondata = (error, chunk, final) => {
+                    handler(error, chunk, final);
+                    if (error) fail(error);
+                    else if (final) resolve();
+                };
+            });
+            entry.push(
+                typeof file.content === 'string' ? strToU8(file.content) : file.content,
+                true,
+            );
+            await entryDone;
+            await progress.advance('Compressing...');
+        }
+        zip.end();
+    };
+    await Promise.race([compress(), failed]);
+    return new Blob(chunks as BlobPart[], { type: 'application/zip' });
 }
 
 

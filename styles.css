@@ -708,6 +708,21 @@
     width: 100%;
 }
 
+.note-tree-attachment-header {
+    display: flex;
+    align-items: center;
+    gap: var(--size-4-2);
+}
+
+.note-tree-action-count {
+    color: var(--text-muted);
+}
+
+.note-tree-progress-notice progress {
+    width: 100%;
+    margin-top: var(--size-4-1);
+}
+
 .note-tree-include-descendants {
     display: flex;
     align-items: center;

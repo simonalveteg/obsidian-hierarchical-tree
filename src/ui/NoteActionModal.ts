@@ -5,6 +5,7 @@ import { SelectionOperation } from './selectionOperation';
 
 export class NoteActionModal extends Modal {
     private selectedFiles: TFile[];
+    private readonly roots: TFile[];
     private summaryEl!: HTMLElement;
     private confirmed = false;
 
@@ -18,6 +19,7 @@ export class NoteActionModal extends Modal {
         private readonly onCancel?: () => void,
     ) {
         super(app);
+        this.roots = [...initiallySelected];
         this.selectedFiles = [...initiallySelected];
     }
 
@@ -56,13 +58,20 @@ export class NoteActionModal extends Modal {
 
     private renderSummary() {
         this.summaryEl.empty();
-        this.summaryEl.createEl('p', {
-            text: `${this.selectedFiles.length} ${this.selectedFiles.length === 1 ? 'note' : 'notes'} selected`,
-        });
-        const list = this.summaryEl.createEl('ul');
-        for (const file of this.selectedFiles) {
-            list.createEl('li', { text: file.path });
+        const selectedPaths = new Set(this.selectedFiles.map((file) => file.path));
+        const selectedRoots = this.roots.filter((file) => selectedPaths.has(file.path));
+        if (selectedRoots.length > 0) {
+            const list = this.summaryEl.createEl('ul');
+            for (const file of selectedRoots) list.createEl('li', { text: file.path });
         }
+        const others = this.selectedFiles.length - selectedRoots.length;
+        const noun = others === 1 ? 'descendant' : 'descendants';
+        this.summaryEl.createEl('p', {
+            cls: 'note-tree-action-count',
+            text: others > 0
+                ? `${selectedRoots.length > 0 ? '+ ' : ''}${others} ${noun} selected`
+                : selectedRoots.length > 0 ? 'No descendants selected' : 'No notes selected',
+        });
     }
 
     private adjustSelection() {
