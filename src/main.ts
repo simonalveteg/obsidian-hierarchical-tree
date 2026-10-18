@@ -126,13 +126,21 @@ export default class NoteHierarchy extends Plugin {
             customGroups: normalizeCustomGroups(saved?.customGroups),
         };
 
-        this.addSettingTab(new NoteHierarchySettingTab(this.app, this));
+        const settingsTab = new NoteHierarchySettingTab(
+            this.app,
+            this,
+            this.manifest.id,
+        );
+        this.addSettingTab(settingsTab);
 
         this.registerView(
             VIEW_TYPE_NOTE_TREE,
             (leaf) =>
-                new NoteTreeView(leaf, this.settings, () =>
-                    this.saveData(this.settings),
+                new NoteTreeView(
+                    leaf,
+                    this.settings,
+                    () => this.saveData(this.settings),
+                    (groupId) => settingsTab.openGroup(groupId),
                 ),
         );
 

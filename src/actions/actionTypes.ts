@@ -46,6 +46,7 @@ export type UiEnv = {
     openFile(file: TFile): void;
     manageIcon(files: TFile[], adjustSelection?: () => void): void;
     showSortMenu(groupId: string): void;
+    openGroupSettings?(groupId: string): void;
 };
 
 export type Env = {

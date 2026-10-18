@@ -63,6 +63,7 @@ export class NoteTreeView extends ItemView {
         leaf: WorkspaceLeaf,
         private readonly settings: NoteHierarchySettings,
         private readonly saveSettings: () => Promise<void>,
+        private readonly openGroupSettings: (groupId: string) => void,
     ) {
         super(leaf);
         this.groups = createGroups(this.app, this.settings);
@@ -203,6 +204,7 @@ export class NoteTreeView extends ItemView {
                             ).open(),
                         showSortMenu: (id) =>
                             showGroupSortMenu(event, id, this.sortControls),
+                        openGroupSettings: (id) => this.openGroupSettings(id),
                     },
                 };
                 showMenu(

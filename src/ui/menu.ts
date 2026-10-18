@@ -177,6 +177,20 @@ export function showMenu(
                 kind: UiTarget.Note,
                 note: { file: node.file, parent, groupId },
             };
+    if (
+        selection.kind === UiTarget.Group &&
+        selection.groupId !== 'vault' &&
+        selection.groupId !== 'orphans' &&
+        env.ui.openGroupSettings
+    ) {
+        menu.addItem((item) =>
+            item
+                .setTitle('Edit group')
+                .setIcon('settings')
+                .onClick(() => env.ui.openGroupSettings?.(selection.groupId)),
+        );
+        menu.addSeparator();
+    }
     const actions = getAvailableActions(selection, env);
     let previousSection: UiSection | undefined;
 

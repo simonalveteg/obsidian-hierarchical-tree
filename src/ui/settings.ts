@@ -46,16 +46,58 @@ class ValuePickerModal extends FuzzySuggestModal<string> {
 }
 
 export class NoteHierarchySettingTab extends PluginSettingTab {
+    private customGroupsContainer: HTMLElement | null = null;
+
     constructor(
         app: App,
         private readonly plugin: Plugin & {
             settings: NoteHierarchySettings;
         },
+        private readonly pluginId: string,
     ) {
         super(app, plugin);
     }
 
     display(): void {}
+
+    openGroup(groupId?: string): void {
+        const settingApp = this.app as App & {
+            setting: { open(): void; openTabById(id: string): void };
+        };
+        settingApp.setting.open();
+        settingApp.setting.openTabById(this.pluginId);
+        window.setTimeout(() => {
+            const container = this.customGroupsContainer;
+            if (!container) return;
+            const group = groupId
+                ? Array.from(container.querySelectorAll<HTMLElement>('.note-hierarchy-custom-group'))
+                      .find((candidate) => candidate.dataset.groupId === groupId)
+                : null;
+            const target = group ?? container;
+            target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            target.classList.add('note-hierarchy-settings-highlight');
+            window.setTimeout(
+                () => target.classList.remove('note-hierarchy-settings-highlight'),
+                1600,
+            );
+            (group?.querySelector('.note-hierarchy-group-name') as HTMLInputElement | null)?.focus();
+        }, 100);
+    }
+
+    addGroup(): void {
+        const group = {
+            id: `custom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+            label: 'New group',
+            icon: null,
+            enabled: true,
+            filter: { type: 'group' as const, operator: 'and' as const, conditions: [] },
+        };
+        this.plugin.settings.customGroups.push(group);
+        void this.saveAndRefresh().then(() => {
+            this.updateDefinitions();
+            this.openGroup(group.id);
+        });
+    }
 
     getSettingDefinitions() {
         return [
@@ -123,6 +165,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
     }
 
     private renderCustomGroups(container: HTMLElement): void {
+        this.customGroupsContainer = container;
         const toolbar = container.createDiv({ cls: 'note-hierarchy-custom-groups-toolbar' });
         const heading = toolbar.createDiv({
             cls: 'setting-item-info note-hierarchy-custom-groups-heading',
@@ -138,14 +181,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             attr: { type: 'button' },
         });
         addButton.addEventListener('click', () => {
-            this.plugin.settings.customGroups.push({
-                id: `custom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
-                label: 'New group',
-                icon: null,
-                enabled: true,
-                filter: { type: 'group', operator: 'and', conditions: [] },
-            });
-            void this.saveAndRefresh().then(() => this.updateDefinitions());
+            this.addGroup();
         });
 
         const list = container.createDiv({ cls: 'note-hierarchy-custom-groups-list' });
@@ -156,16 +192,40 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             });
             return;
         }
-        for (const group of this.plugin.settings.customGroups)
-            this.renderCustomGroup(list, group);
+        this.plugin.settings.customGroups.forEach((group, index) =>
+            this.renderCustomGroup(list, group, index),
+        );
     }
 
     private renderCustomGroup(
         container: HTMLElement,
         group: CustomGroupSettings,
+        index: number,
     ): void {
         const card = container.createDiv({ cls: 'note-hierarchy-custom-group' });
+        card.dataset.groupId = group.id;
         const header = card.createDiv({ cls: 'note-hierarchy-group-header' });
+
+        const groups = this.plugin.settings.customGroups;
+        const mover = header.createDiv({ cls: 'note-hierarchy-group-mover' });
+        for (const [direction, icon, label] of [
+            [-1, 'arrow-up', 'Move group up'],
+            [1, 'arrow-down', 'Move group down'],
+        ] as const) {
+            const button = mover.createEl('button', {
+                cls: 'clickable-icon note-hierarchy-group-move',
+                attr: { type: 'button', title: label, 'aria-label': label },
+            });
+            setIcon(button, icon);
+            const target = index + direction;
+            button.disabled = target < 0 || target >= groups.length;
+            button.addEventListener('click', () => {
+                const [moved] = groups.splice(index, 1);
+                if (moved) groups.splice(target, 0, moved);
+                void this.saveAndRefresh().then(() => this.updateDefinitions());
+            });
+        }
+
         const enabled = header.createEl('input', {
             type: 'checkbox',
             cls: 'note-hierarchy-group-checkbox',

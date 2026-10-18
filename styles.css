@@ -150,11 +150,30 @@
     background: var(--background-primary);
 }
 
+.note-hierarchy-settings-highlight {
+    outline: 2px solid var(--interactive-accent);
+    outline-offset: 3px;
+}
+
 .note-hierarchy-group-header {
     display: grid;
-    grid-template-columns: 18px 34px minmax(0, 1fr) 30px;
+    grid-template-columns: 24px 18px 34px minmax(0, 1fr) 30px;
     align-items: center;
     gap: var(--size-2-3);
+}
+
+.note-hierarchy-group-mover {
+    display: flex;
+    flex-direction: column;
+}
+
+.note-hierarchy-group-move {
+    height: 18px;
+}
+
+.note-hierarchy-group-move:disabled {
+    opacity: 0.3;
+    cursor: default;
 }
 
 .note-hierarchy-group-checkbox {
@@ -377,11 +396,11 @@
 
 @media (max-width: 520px) {
     .note-hierarchy-group-header {
-        grid-template-columns: 18px 34px minmax(0, 1fr) 30px;
+        grid-template-columns: 24px 18px 34px minmax(0, 1fr) 30px;
     }
 
     .note-hierarchy-group-delete {
-        grid-column: 4;
+        grid-column: 5;
         grid-row: 1;
     }
 
