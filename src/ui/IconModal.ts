@@ -17,6 +17,7 @@ const PREFIX = 'lucide-';
 export class IconModal extends Modal {
     private readonly all: string[];
     private readonly current: string | null | undefined;
+    private readonly hasAnyIcon: boolean;
     private selected: string | null | undefined;
     private filtered: string[] = [];
     private rendered = 0;
@@ -38,6 +39,7 @@ export class IconModal extends Modal {
             .map((id) => id.slice(PREFIX.length))
             .sort();
         const icons = files.map((file) => frontmatterIcon(app, file));
+        this.hasAnyIcon = icons.some((icon) => icon !== null);
         this.current = onSelect
             ? (initialIcon ?? null)
             : icons.every((icon) => icon === icons[0])
@@ -180,7 +182,8 @@ export class IconModal extends Modal {
             this.selected === undefined || this.selected === this.current,
         );
         this.removeBtn.setDisabled(
-            this.selected === null || this.selected === undefined,
+            this.selected === null ||
+                (this.selected === undefined && !this.hasAnyIcon),
         );
     }
 

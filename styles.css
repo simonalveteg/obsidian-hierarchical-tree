@@ -162,6 +162,15 @@
     gap: var(--size-2-3);
 }
 
+.note-hierarchy-group-header.is-icon-rule {
+    grid-template-columns: 18px 34px minmax(0, 1fr) 30px;
+}
+
+.note-hierarchy-icon-rule-count {
+    color: var(--text-muted);
+    font-size: var(--font-ui-small);
+}
+
 .note-hierarchy-group-summary {
     display: none;
     margin-block-start: var(--size-2-2);

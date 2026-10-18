@@ -34,6 +34,13 @@ export interface CustomGroupSettings {
     sort?: SortId;
 }
 
+export interface IconRule {
+    id: string;
+    icon: string | null;
+    enabled: boolean;
+    filter: GroupFilterGroup;
+}
+
 export interface NoteHierarchySettings {
     parentKey: string;
     includedFolders: string[];
@@ -46,6 +53,7 @@ export interface NoteHierarchySettings {
         orphans: BuiltinGroupSettings;
     };
     customGroups: CustomGroupSettings[];
+    iconRules: IconRule[];
 }
 
 export const DEFAULT_SETTINGS: NoteHierarchySettings = {
@@ -73,4 +81,5 @@ export const DEFAULT_SETTINGS: NoteHierarchySettings = {
             },
         },
     ],
+    iconRules: [],
 };

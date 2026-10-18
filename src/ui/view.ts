@@ -28,6 +28,7 @@ import { confirmModal } from './ConfirmModal';
 import { copyNotePath } from '../actions/noteActions';
 import { noteActionNotice } from '../actions/notices';
 import { frontmatterIcon } from './icons';
+import { resolveRuleIcon } from '../core/iconRules';
 import { createTreeToolbar } from './toolbar.svelte';
 import { type SortId } from '../core/sorting';
 import Tree from './Tree.svelte';
@@ -294,10 +295,18 @@ export class NoteTreeView extends ItemView {
         ];
         this.remountTrees = () => {
             this.treeRemount = this.treeRemount.then(async () => {
+                const scrollTop = treeContainer.scrollTop;
                 const previous = this.components;
                 this.components = [];
                 await Promise.all(previous.map((component) => unmount(component)));
-                if (this.remountTrees) mountGroups();
+                if (this.remountTrees) {
+                    mountGroups();
+                    treeContainer.scrollTop = scrollTop;
+                    // Rows may render after mount, so the container can be too short at first.
+                    requestAnimationFrame(() => {
+                        treeContainer.scrollTop = scrollTop;
+                    });
+                }
             });
             return this.treeRemount;
         };
@@ -471,7 +480,11 @@ export class NoteTreeView extends ItemView {
             this.settings.parentKey,
         );
         const icons = new Map(
-            files.map((file) => [file.path, frontmatterIcon(this.app, file)]),
+            files.map((file) => [
+                file.path,
+                frontmatterIcon(this.app, file) ??
+                    resolveRuleIcon(file, this.app, this.settings.iconRules),
+            ]),
         );
         this.signatures = new Map(
             files.map((file) => [file.path, this.metadataSignature(file)]),

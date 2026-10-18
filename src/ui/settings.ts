@@ -171,7 +171,121 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                     },
                 ],
             },
+            {
+                type: 'group',
+                heading: '',
+                cls: 'note-hierarchy-custom-groups',
+                items: [
+                    {
+                        name: 'Icon rules content',
+                        searchable: false,
+                        render: (setting: Setting) => {
+                            setting.settingEl.empty();
+                            setting.settingEl.addClass('note-hierarchy-custom-groups-content');
+                            this.renderIconRules(setting.settingEl);
+                        },
+                    },
+                ],
+            },
         ];
+    }
+
+    private renderIconRules(container: HTMLElement): void {
+        const rules = this.plugin.settings.iconRules;
+        const toolbar = container.createDiv({ cls: 'note-hierarchy-custom-groups-toolbar' });
+        const heading = toolbar.createDiv({
+            cls: 'setting-item-info note-hierarchy-custom-groups-heading',
+        });
+        heading.createDiv({ cls: 'setting-item-name', text: 'Icon rules' });
+        heading.createDiv({
+            cls: 'setting-item-description',
+            text: 'Give matching notes an icon. The first matching rule wins, and a note\'s own icon property takes precedence.',
+        });
+        toolbar
+            .createEl('button', { cls: 'mod-cta', text: 'Add rule', attr: { type: 'button' } })
+            .addEventListener('click', () => {
+                rules.push({
+                    id: `icon-rule-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+                    icon: null,
+                    enabled: true,
+                    filter: { type: 'group', operator: 'and', conditions: [] },
+                });
+                void this.saveAndRefresh().then(() => this.updateDefinitions());
+            });
+
+        const list = container.createDiv({ cls: 'note-hierarchy-custom-groups-list' });
+        if (rules.length === 0)
+            list.createDiv({ cls: 'note-hierarchy-filter-empty', text: 'No icon rules yet.' });
+        rules.forEach((rule, index) => {
+            const row = list.createDiv({ cls: 'note-hierarchy-custom-group-row' });
+            const mover = row.createDiv({ cls: 'note-hierarchy-group-mover' });
+            for (const [direction, icon, label] of [
+                [-1, 'arrow-up', 'Move rule up'],
+                [1, 'arrow-down', 'Move rule down'],
+            ] as const) {
+                const button = mover.createEl('button', {
+                    cls: 'clickable-icon note-hierarchy-group-move',
+                    attr: { type: 'button', 'aria-label': label },
+                });
+                setIcon(button, icon);
+                const target = index + direction;
+                button.disabled = target < 0 || target >= rules.length;
+                button.addEventListener('click', () => {
+                    const [moved] = rules.splice(index, 1);
+                    if (moved) rules.splice(target, 0, moved);
+                    void this.saveAndRefresh().then(() => this.updateDefinitions());
+                });
+            }
+
+            const card = row.createDiv({ cls: 'note-hierarchy-custom-group' });
+            const header = card.createDiv({ cls: 'note-hierarchy-group-header is-icon-rule' });
+            const enabled = header.createEl('input', {
+                type: 'checkbox',
+                cls: 'note-hierarchy-group-checkbox',
+                attr: { 'aria-label': 'Enable icon rule' },
+            });
+            enabled.checked = rule.enabled;
+            enabled.addEventListener('change', () => {
+                rule.enabled = enabled.checked;
+                void this.saveAndRefresh();
+            });
+
+            const iconButton = header.createEl('button', {
+                cls: 'clickable-icon note-hierarchy-group-icon-button',
+                attr: { type: 'button', 'aria-label': 'Choose rule icon' },
+            });
+            setIcon(iconButton, rule.icon ?? 'plus');
+            iconButton.addEventListener('click', () =>
+                IconModal.choose(this.app, rule.icon, (icon) => {
+                    rule.icon = icon;
+                    void this.saveAndRefresh().then(() => this.updateDefinitions());
+                }),
+            );
+
+            const count = this.app.vault
+                .getMarkdownFiles()
+                .filter((file) => matchesGroupFilter(file, this.app, rule.filter)).length;
+            header.createSpan({
+                cls: 'note-hierarchy-icon-rule-count',
+                text: `${count} ${count === 1 ? 'note' : 'notes'}`,
+            });
+
+            const deleteButton = header.createEl('button', {
+                cls: 'clickable-icon note-hierarchy-group-delete',
+                attr: { type: 'button', 'aria-label': 'Delete icon rule' },
+            });
+            setIcon(deleteButton, 'trash');
+            deleteButton.addEventListener('click', () => {
+                this.plugin.settings.iconRules = rules.filter((r) => r.id !== rule.id);
+                void this.saveAndRefresh().then(() => this.updateDefinitions());
+            });
+
+            const body = card.createDiv({ cls: 'note-hierarchy-group-body' });
+            this.renderFilterGroup(
+                body.createDiv({ cls: 'note-hierarchy-group-filter' }),
+                rule.filter,
+            );
+        });
     }
 
     private updateDefinitions(): void {

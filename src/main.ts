@@ -5,6 +5,7 @@ import {
     type CustomGroupSettings,
     type GroupFilter,
     type GroupFilterGroup,
+    type IconRule,
     type NoteHierarchySettings,
 } from './settings';
 import { NoteHierarchySettingTab } from './ui/settings';
@@ -85,6 +86,19 @@ function normalizeCustomGroups(value: unknown): CustomGroupSettings[] {
     });
 }
 
+function normalizeIconRules(value: unknown): IconRule[] {
+    if (!Array.isArray(value)) return [];
+    return value.flatMap((item, index): IconRule[] => {
+        if (!isRecord(item)) return [];
+        return [{
+            id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `icon-rule-${index}`,
+            icon: typeof item.icon === 'string' && item.icon.trim() ? item.icon.trim() : null,
+            enabled: item.enabled !== false,
+            filter: normalizeFilterGroup(item.filter) ?? { type: 'group', operator: 'and', conditions: [] },
+        }];
+    });
+}
+
 export default class NoteHierarchy extends Plugin {
     settings: NoteHierarchySettings = DEFAULT_SETTINGS;
 
@@ -125,6 +139,7 @@ export default class NoteHierarchy extends Plugin {
                 },
             },
             customGroups: normalizeCustomGroups(saved?.customGroups),
+            iconRules: normalizeIconRules(saved?.iconRules),
         };
 
         const settingsTab = new NoteHierarchySettingTab(
