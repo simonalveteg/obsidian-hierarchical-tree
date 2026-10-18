@@ -6,6 +6,7 @@ import { SelectionOperation } from './selectionOperation';
 export class NoteActionModal extends Modal {
     private selectedFiles: TFile[];
     private summaryEl!: HTMLElement;
+    private confirmed = false;
 
     constructor(
         app: App,
@@ -14,14 +15,20 @@ export class NoteActionModal extends Modal {
         private readonly parentIndex: ParentIndex,
         private readonly operation: SelectionOperation,
         private readonly onConfirm: (files: TFile[]) => Promise<void> | void,
+        private readonly onCancel?: () => void,
     ) {
         super(app);
         this.selectedFiles = [...initiallySelected];
     }
 
     onOpen() {
-        const label =
-            this.operation === SelectionOperation.Delete ? 'Delete' : 'Share';
+        const labels = {
+            [SelectionOperation.Delete]: 'Delete',
+            [SelectionOperation.Export]: 'Export',
+            [SelectionOperation.ManageIcon]: 'Manage icons',
+            [SelectionOperation.AssignFolder]: 'Assign folder',
+        };
+        const label = labels[this.operation];
         this.setTitle(`${label} notes`);
         this.summaryEl = this.contentEl.createDiv({
             cls: 'note-tree-action-selection',
@@ -44,6 +51,7 @@ export class NoteActionModal extends Modal {
 
     onClose() {
         this.contentEl.empty();
+        if (!this.confirmed) this.onCancel?.();
     }
 
     private renderSummary() {
@@ -74,6 +82,7 @@ export class NoteActionModal extends Modal {
     private async confirm() {
         if (this.selectedFiles.length === 0) return;
         const files = this.selectedFiles;
+        this.confirmed = true;
         this.close();
         await this.onConfirm(files);
     }

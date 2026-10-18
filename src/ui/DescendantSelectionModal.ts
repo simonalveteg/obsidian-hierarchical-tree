@@ -17,6 +17,7 @@ export class DescendantSelectionModal extends Modal {
     private readonly filesByPath: Map<string, TFile>;
     private readonly childrenByPath = new Map<string, TFile[]>();
     private includeDescendants = false;
+    private confirmed = false;
     private readonly handleModalKeydown = (event: KeyboardEvent) => {
         if (event.key === 'Tab')
             this.contentEl.addClass('note-tree-selection-keyboard-navigation');
@@ -31,6 +32,7 @@ export class DescendantSelectionModal extends Modal {
         parentIndex: ParentIndex,
         private readonly operation: SelectionOperation,
         private readonly onConfirm: (files: TFile[]) => Promise<void> | void,
+        private readonly onCancel?: () => void,
     ) {
         super(app);
         this.initialSelection = new Set(
@@ -125,6 +127,7 @@ export class DescendantSelectionModal extends Modal {
         );
         this.contentEl.empty();
         this.modalEl.removeClass('note-tree-selection-dialog');
+        if (!this.confirmed) this.onCancel?.();
     }
 
     private title(): string {
@@ -132,7 +135,9 @@ export class DescendantSelectionModal extends Modal {
             return 'Manage icons';
         if (this.operation === SelectionOperation.AssignFolder)
             return 'Assign folder';
-        return `${this.operation === SelectionOperation.Delete ? 'Delete' : 'Share'} notes`;
+        if (this.operation === SelectionOperation.Delete) return 'Delete notes';
+        if (this.operation === SelectionOperation.Export) return 'Export notes';
+        return 'Select notes';
     }
 
     private renderList() {
@@ -326,6 +331,7 @@ export class DescendantSelectionModal extends Modal {
     private async confirm() {
         if (this.selected.size === 0) return;
         const files = this.files.filter((file) => this.selected.has(file.path));
+        this.confirmed = true;
         this.close();
         await this.onConfirm(files);
     }

@@ -1,6 +1,6 @@
 export enum SelectionOperation {
     Delete = 'delete',
-    Share = 'share',
+    Export = 'export',
     ManageIcon = 'manage-icon',
     AssignFolder = 'assign-folder',
 }

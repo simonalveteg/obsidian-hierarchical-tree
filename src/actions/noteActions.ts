@@ -34,38 +34,6 @@ export const deleteNoteAction: ActionDef = {
     },
 };
 
-export const shareNoteAction: ActionDef = {
-    title: 'Share note',
-    icon: 'share-2',
-    section: UiSection.Share,
-    applies: (selection) => selection.kind !== UiTarget.Group,
-    run(selection, env) {
-        const roots = getSelectionFiles(selection);
-        if (roots.length === 0) return;
-        const candidates = getSelectedSubtreeFiles(roots, env);
-        const onConfirm = (files: TFile[]) => shareFiles(files, env);
-        if (roots.length === 1) {
-            new NoteActionModal(
-                env.app,
-                candidates,
-                roots,
-                env.parentIndex,
-                SelectionOperation.Share,
-                onConfirm,
-            ).open();
-            return;
-        }
-        new DescendantSelectionModal(
-            env.app,
-            candidates,
-            roots,
-            env.parentIndex,
-            SelectionOperation.Share,
-            onConfirm,
-        ).open();
-    },
-};
-
 function getSelectionFiles(selection: Selection): TFile[] {
     if (selection.kind === UiTarget.Note) return [selection.note.file];
     if (selection.kind === UiTarget.Notes)
@@ -98,27 +66,6 @@ export const copyPathAction: ActionDef = {
             await env.ui.copyPath?.(selection.note.file, false);
     },
 };
-
-async function shareText(
-    title: string,
-    text: string,
-    notice: (message: string) => void,
-    successMessage: string,
-): Promise<void> {
-    try {
-        if (typeof navigator.share === 'function') {
-            await navigator.share({ title, text });
-            notice(successMessage);
-            return;
-        }
-        await navigator.clipboard.writeText(text);
-        notice(successMessage.replace(/^Shared:/, 'Copied to clipboard:'));
-    } catch (error) {
-        if (error instanceof Error && error.name === 'AbortError') return;
-        console.error('Sharing note failed', error);
-        notice('Could not share note');
-    }
-}
 
 export async function copyNotePath(
     file: TFile,
@@ -162,16 +109,3 @@ async function deleteFiles(files: TFile[], env: Env): Promise<void> {
     }
 }
 
-async function shareFiles(files: TFile[], env: Env): Promise<void> {
-    const sections = await Promise.all(
-        files.map(async (file) =>
-            `# ${file.basename}\n\n${await env.app.vault.read(file)}`,
-        ),
-    );
-    await shareText(
-        files.length === 1 ? files[0]!.basename : `${files.length} notes`,
-        sections.join('\n\n---\n\n'),
-        (message) => env.ui.notice(message),
-        noteActionNotice('Shared', files.map((file) => file.path)),
-    );
-}

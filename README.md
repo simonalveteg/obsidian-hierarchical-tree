@@ -5,6 +5,10 @@ This is a sample plugin for Obsidian (https://obsidian.md).
 This project uses TypeScript to provide type checking and documentation.
 The repo depends on the latest plugin API (obsidian.d.ts) in TypeScript Definition format, which contains TSDoc comments describing what it does.
 
+## Exporting notes
+
+The note tree context menu can export selected notes as a ZIP archive. Exports include the selected Markdown notes and directly linked or embedded non-Markdown files, preserving vault-relative paths. References to files included in the export are rewritten when Obsidian can resolve them; unresolved links, external links, and links to notes not included in the export are left unchanged. Export runs locally and does not send vault content over the network.
+
 This sample plugin demonstrates some of the basic functionality the plugin API can do.
 
 - Adds a ribbon icon, which shows a Notice when clicked.

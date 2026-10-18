@@ -6,8 +6,8 @@ import { changeSortAction } from './sort';
 import {
     copyPathAction,
     deleteNoteAction,
-    shareNoteAction,
 } from './noteActions';
+import { downloadZipAction } from './exportNotes';
 
 import type { ActionDef, Env, Selection } from './actionTypes';
 import { MenuAction } from './actionTypes';
@@ -34,7 +34,7 @@ const ACTIONS: RegisteredAction[] = [
     { id: MenuAction.AssignFolder, definition: assignFolderAction },
     { id: MenuAction.ManageIcon, definition: manageIconAction },
     { id: MenuAction.ChangeSort, definition: changeSortAction },
-    { id: MenuAction.ShareNote, definition: shareNoteAction },
+    { id: MenuAction.ShareNote, definition: downloadZipAction },
     { id: MenuAction.CopyPath, definition: copyPathAction },
     { id: MenuAction.DeleteNote, definition: deleteNoteAction },
 ];
