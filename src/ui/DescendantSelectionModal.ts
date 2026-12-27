@@ -1,5 +1,10 @@
 import { App, ButtonComponent, Modal, setIcon, type TFile } from 'obsidian';
+import { createElement } from 'react';
+import { flushSync } from 'react-dom';
+import { createRoot, type Root } from 'react-dom/client';
 import type { ParentIndex } from '../core/notes';
+import ExportSummary from './ExportSummary';
+import { createModalButtonRow } from './ModalButtonRow';
 import { SelectionOperation } from './selectionOperation';
 
 type PickerNode = { file: TFile; children: PickerNode[] };
@@ -10,6 +15,7 @@ export class DescendantSelectionModal extends Modal {
     private confirmButton!: ButtonComponent;
     private countEl!: HTMLElement;
     private listEl!: HTMLElement;
+    private summaryRoot: Root | null = null;
     private searchQuery = '';
     private readonly tree: PickerNode[];
     private readonly expanded = new Set<string>();
@@ -67,7 +73,11 @@ export class DescendantSelectionModal extends Modal {
             'pointerdown',
             this.handleModalPointerdown,
         );
-        this.setTitle(this.title());
+        this.setTitle('Select notes');
+        if (this.operation === SelectionOperation.Export) {
+            this.summaryRoot = createRoot(this.contentEl.createDiv());
+            this.renderActionSummary();
+        }
 
         const search = this.contentEl.createEl('input', {
             type: 'search',
@@ -94,6 +104,7 @@ export class DescendantSelectionModal extends Modal {
             this.applyInitialSelection();
             this.syncCheckboxes();
             this.updateConfirmLabel();
+            this.renderActionSummary();
         });
         descendantsOption.createSpan({ text: 'Include descendants' });
 
@@ -103,23 +114,37 @@ export class DescendantSelectionModal extends Modal {
         });
         this.renderList();
 
-        const footer = this.contentEl.createDiv({ cls: 'modal-button-container' });
+        const footer = this.contentEl.createDiv({
+            cls: 'modal-button-container',
+        });
         this.countEl = footer.createDiv({
             cls: 'note-tree-selection-count',
         });
-        new ButtonComponent(footer)
-            .setButtonText('Cancel')
-            .onClick(() => this.close());
-        this.confirmButton = new ButtonComponent(footer)
-            .setCta()
-            .onClick(() => void this.confirm());
-        if (this.operation === SelectionOperation.Delete)
-            this.confirmButton.setWarning();
+        const footerButtons = createModalButtonRow(footer, {
+            renderLeft: (left) => left.appendChild(this.countEl),
+            right: [
+                {
+                    id: 'cancel',
+                    label: 'Cancel',
+                    onClick: () => this.close(),
+                },
+                {
+                    id: 'confirm',
+                    label: 'Select notes',
+                    cta: true,
+                    warning: this.operation === SelectionOperation.Delete,
+                    onClick: () => void this.confirm(),
+                },
+            ],
+        });
+        this.confirmButton = footerButtons.get('confirm')!;
         this.updateConfirmLabel();
         search.focus();
     }
 
     onClose() {
+        this.summaryRoot?.unmount();
+        this.summaryRoot = null;
         this.contentEl.removeEventListener('keydown', this.handleModalKeydown);
         this.contentEl.removeEventListener(
             'pointerdown',
@@ -128,16 +153,6 @@ export class DescendantSelectionModal extends Modal {
         this.contentEl.empty();
         this.modalEl.removeClass('note-tree-selection-dialog');
         if (!this.confirmed) this.onCancel?.();
-    }
-
-    private title(): string {
-        if (this.operation === SelectionOperation.ManageIcon)
-            return 'Manage icons';
-        if (this.operation === SelectionOperation.AssignFolder)
-            return 'Assign folder';
-        if (this.operation === SelectionOperation.Delete) return 'Delete notes';
-        if (this.operation === SelectionOperation.Export) return 'Export notes';
-        return 'Select notes';
     }
 
     private renderList() {
@@ -197,7 +212,10 @@ export class DescendantSelectionModal extends Modal {
                                 'aria-expanded': String(expanded),
                             },
                         });
-                        setIcon(toggle, expanded ? 'chevron-down' : 'chevron-right');
+                        setIcon(
+                            toggle,
+                            expanded ? 'chevron-down' : 'chevron-right',
+                        );
                         toggle.addEventListener('click', () => {
                             if (this.expanded.has(file.path))
                                 this.expanded.delete(file.path);
@@ -231,6 +249,7 @@ export class DescendantSelectionModal extends Modal {
                         shiftClick = false;
                         this.syncCheckboxes();
                         this.updateConfirmLabel();
+                        this.renderActionSummary();
                     });
                     const details = label.createDiv({
                         cls: 'note-tree-selection-details',
@@ -257,9 +276,10 @@ export class DescendantSelectionModal extends Modal {
         checked: boolean,
         forceDescendants = false,
     ) {
-        const affected = this.includeDescendants || forceDescendants
-            ? [file, ...this.getDescendants(file)]
-            : [file];
+        const affected =
+            this.includeDescendants || forceDescendants
+                ? [file, ...this.getDescendants(file)]
+                : [file];
         for (const affectedFile of affected) {
             if (checked) this.selected.add(affectedFile.path);
             else this.selected.delete(affectedFile.path);
@@ -309,7 +329,8 @@ export class DescendantSelectionModal extends Modal {
     private expandSearchMatches(nodes: PickerNode[]): boolean {
         let containsMatch = false;
         for (const node of nodes) {
-            const text = `${node.file.basename} ${node.file.path}`.toLowerCase();
+            const text =
+                `${node.file.basename} ${node.file.path}`.toLowerCase();
             const matches = text.includes(this.searchQuery);
             const childMatches = this.expandSearchMatches(node.children);
             if (childMatches) this.expanded.add(node.file.path);
@@ -325,6 +346,21 @@ export class DescendantSelectionModal extends Modal {
         this.countEl?.setText(`${notes} selected`);
         this.confirmButton?.setButtonText(label);
         this.confirmButton?.setDisabled(count === 0);
+    }
+
+    private renderActionSummary() {
+        const root = this.summaryRoot;
+        if (!root) return;
+        const selectedFiles = this.files.filter((file) =>
+            this.selected.has(file.path),
+        );
+        flushSync(() =>
+            root.render(
+                createElement(ExportSummary, {
+                    files: selectedFiles,
+                }),
+            ),
+        );
     }
 
     private async confirm() {
@@ -343,7 +379,9 @@ function buildPickerTree(
     const byPath = new Map(files.map((file) => [file.path, file]));
     const parentByPath = new Map<string, string>();
 
-    for (const file of [...files].sort((a, b) => a.path.localeCompare(b.path))) {
+    for (const file of [...files].sort((a, b) =>
+        a.path.localeCompare(b.path),
+    )) {
         const parents = (parentIndex.get(file.path) ?? [])
             .filter((parent) => byPath.has(parent.path))
             .sort((a, b) => a.path.localeCompare(b.path));
@@ -367,10 +405,15 @@ function buildPickerTree(
     }
 
     const nodes = new Map(
-        files.map((file) => [file.path, { file, children: [] as PickerNode[] }]),
+        files.map((file) => [
+            file.path,
+            { file, children: [] as PickerNode[] },
+        ]),
     );
     const roots: PickerNode[] = [];
-    for (const file of [...files].sort((a, b) => a.path.localeCompare(b.path))) {
+    for (const file of [...files].sort((a, b) =>
+        a.path.localeCompare(b.path),
+    )) {
         const node = nodes.get(file.path)!;
         const parentPath = parentByPath.get(file.path);
         const parent = parentPath ? nodes.get(parentPath) : undefined;

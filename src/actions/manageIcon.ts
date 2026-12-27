@@ -18,14 +18,14 @@ export const manageIconAction: ActionDef = {
         if (roots.length === 0) return;
         const candidates = getSelectedSubtreeFiles(roots, env);
         const openIconModal = (files: typeof roots) =>
-            env.ui.manageIcon(files, () =>
+            env.ui.manageIcon(files, (current, update) =>
                 new DescendantSelectionModal(
                     env.app,
                     candidates,
-                    files,
+                    current,
                     env.parentIndex,
                     SelectionOperation.ManageIcon,
-                    openIconModal,
+                    update,
                 ).open(),
             );
         if (roots.length === 1) openIconModal(roots);

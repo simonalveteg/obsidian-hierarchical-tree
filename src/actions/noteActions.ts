@@ -29,7 +29,8 @@ export const deleteNoteAction: ActionDef = {
             return;
         }
         new DescendantSelectionModal(
-            env.app, candidates, roots, env.parentIndex, SelectionOperation.Delete, onConfirm,
+            env.app, candidates, roots, env.parentIndex,
+            SelectionOperation.Delete, onConfirm,
         ).open();
     },
 };

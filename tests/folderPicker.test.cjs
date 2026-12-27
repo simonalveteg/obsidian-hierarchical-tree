@@ -5,6 +5,10 @@ const { JSDOM } = require('jsdom');
 
 const dom = new JSDOM('<!doctype html><html><body></body></html>');
 const document = dom.window.document;
+global.window = dom.window;
+global.document = document;
+global.navigator = dom.window.navigator;
+global.CSS = { escape: (value) => value };
 const prototype = dom.window.HTMLElement.prototype;
 prototype.createEl = function (tag, options = {}) {
     const element = document.createElement(tag);
@@ -25,6 +29,16 @@ prototype.createSpan = function (options) {
 prototype.empty = function () {
     this.replaceChildren();
 };
+prototype.addClass = function (className) {
+    this.classList.add(className);
+};
+prototype.toggleClass = function (className, force) {
+    this.classList.toggle(className, force);
+};
+prototype.toggle = function (force) {
+    this.hidden = !force;
+};
+prototype.scrollIntoView = function () {};
 
 let activeContent;
 let activeMenu;
@@ -143,6 +157,14 @@ function createApp() {
     };
 }
 
+function clickFooterButton(content, label) {
+    const button = [
+        ...content.querySelectorAll('.modal-button-container button'),
+    ].find((candidate) => candidate.textContent === label);
+    assert.ok(button, `Expected a footer button labeled "${label}"`);
+    button.click();
+}
+
 test('renders nested folders with depth and expansion state', async () => {
     const selection = pickFolder(createApp(), [], [], new Map());
     const list = activeContent.querySelector('.note-tree-folder-list');
@@ -223,9 +245,14 @@ test('renders nested folders with depth and expansion state', async () => {
             .getAttribute('data-icon'),
         'folder-closed',
     );
-    activeContent
-        .querySelector('.modal-button-container button:last-child')
-        .click();
+    const footerButtons = [
+        ...activeContent.querySelectorAll('.modal-button-container button'),
+    ];
+    assert.deepEqual(
+        footerButtons.map((button) => button.textContent),
+        ['Adjust selection', 'Cancel', 'Move to folder'],
+    );
+    clickFooterButton(activeContent, 'Cancel');
     assert.equal(await selection, null);
 });
 
@@ -239,9 +266,20 @@ test('returns the selected nested folder', async () => {
     const moveSummary = activeContent.querySelector(
         '.note-tree-folder-move-summary',
     );
+    assert.ok(moveSummary.classList.contains('note-tree-action-summary'));
+    assert.ok(
+        activeContent.querySelector(
+            '.note-tree-action-modal-layout .note-tree-action-modal-content',
+        ),
+    );
+    assert.ok(
+        activeContent.querySelector(
+            '.note-tree-action-modal-layout .note-tree-action-modal-footer.modal-button-container',
+        ),
+    );
     const footer = activeContent.querySelector('.modal-button-container');
     assert.ok(
-        list.compareDocumentPosition(moveSummary) &
+        moveSummary.compareDocumentPosition(list) &
             dom.window.Node.DOCUMENT_POSITION_FOLLOWING,
     );
     assert.ok(
@@ -249,7 +287,8 @@ test('returns the selected nested folder', async () => {
             dom.window.Node.DOCUMENT_POSITION_FOLLOWING,
     );
     assert.equal(
-        moveSummary.querySelector('summary').textContent,
+        moveSummary.querySelector('.note-tree-action-summary-heading')
+            .textContent,
         'Moving 2 files',
     );
     assert.deepEqual(
@@ -260,6 +299,12 @@ test('returns the selected nested folder', async () => {
         moveSummary.querySelector('.note-tree-folder-move-summary-empty')
             .textContent,
         'Choose a folder',
+    );
+    assert.equal(
+        moveSummary.querySelector(
+            '.note-tree-folder-move-summary-files summary',
+        ).textContent,
+        'Show 2 files',
     );
     const expandFiction = list.querySelector('[aria-label="Expand Fiction"]');
     assert.ok(expandFiction);
@@ -282,9 +327,7 @@ test('returns the selected nested folder', async () => {
             .textContent,
         'Books/Fiction/SciFi',
     );
-    activeContent
-        .querySelector('.modal-button-container button:nth-child(2)')
-        .click();
+    clickFooterButton(activeContent, 'Move to folder');
     assert.deepEqual(await selection, {
         folder: 'Books/Fiction/SciFi',
         files: movingFiles,
@@ -304,9 +347,7 @@ test('shows Vault root as the selected destination', async () => {
             .textContent,
         'Vault root',
     );
-    activeContent
-        .querySelector('.modal-button-container button:nth-child(2)')
-        .click();
+    clickFooterButton(activeContent, 'Move to folder');
     assert.deepEqual(await selection, { folder: '', files: [] });
 });
 
@@ -353,8 +394,6 @@ test('creates a child folder from the folder context menu', async () => {
     );
     assert.ok(newFolder);
     assert.equal(newFolder.getAttribute('aria-selected'), 'true');
-    pickerContent
-        .querySelector('.modal-button-container button:nth-child(2)')
-        .click();
+    clickFooterButton(pickerContent, 'Move to folder');
     assert.deepEqual(await selection, { folder: 'Books/Research', files: [] });
 });

@@ -1,6 +1,12 @@
 import { AsyncZipDeflate, Zip, strToU8 } from 'fflate';
 import type { ReferenceCache, TFile } from 'obsidian';
-import { UiSection, UiTarget, type ActionDef, type Env, type Selection } from './actionTypes';
+import {
+    UiSection,
+    UiTarget,
+    type ActionDef,
+    type Env,
+    type Selection,
+} from './actionTypes';
 import { getSelectedSubtreeFiles } from './selectedNotes';
 import { DescendantSelectionModal } from '../ui/DescendantSelectionModal';
 import { ExportAttachmentsModal } from '../ui/ExportAttachmentsModal';
@@ -44,7 +50,6 @@ function openExportSelection(
             env.parentIndex,
             SelectionOperation.Export,
             onConfirm,
-            () => env.ui.notice('Export cancelled'),
         ).open();
         return;
     }
@@ -55,7 +60,6 @@ function openExportSelection(
         env.parentIndex,
         SelectionOperation.Export,
         onConfirm,
-        () => env.ui.notice('Export cancelled'),
     ).open();
 }
 
@@ -63,7 +67,10 @@ function linkedAttachments(files: TFile[], env: Env): TFile[] {
     const attachments = new Map<string, TFile>();
     for (const file of files) {
         const cache = env.app.metadataCache.getFileCache(file);
-        for (const reference of [...(cache?.links ?? []), ...(cache?.embeds ?? [])]) {
+        for (const reference of [
+            ...(cache?.links ?? []),
+            ...(cache?.embeds ?? []),
+        ]) {
             const destination = env.app.metadataCache.getFirstLinkpathDest(
                 reference.link.split(/[#^]/, 1)[0] ?? reference.link,
                 file.path,
@@ -72,7 +79,9 @@ function linkedAttachments(files: TFile[], env: Env): TFile[] {
                 attachments.set(destination.path, destination);
         }
     }
-    return [...attachments.values()].sort((a, b) => a.path.localeCompare(b.path));
+    return [...attachments.values()].sort((a, b) =>
+        a.path.localeCompare(b.path),
+    );
 }
 
 function selectAttachments(files: TFile[], env: Env): void {
@@ -81,11 +90,8 @@ function selectAttachments(files: TFile[], env: Env): void {
         void downloadZip(files, [], env);
         return;
     }
-    new ExportAttachmentsModal(
-        env.app,
-        attachments,
-        (included) => downloadZip(files, included, env),
-        () => env.ui.notice('Export cancelled'),
+    new ExportAttachmentsModal(env.app, attachments, (included) =>
+        downloadZip(files, included, env),
     ).open();
 }
 
@@ -99,12 +105,15 @@ async function buildExportFiles(
     const included = new Set(includedAttachments.map((file) => file.path));
     const attachments = new Map<string, TFile>();
     const contents = new Map<string, string>();
-    const rewrites = new Map<string, Array<{
-        start: number;
-        end: number;
-        original: string;
-        text: string;
-    }>>();
+    const rewrites = new Map<
+        string,
+        Array<{
+            start: number;
+            end: number;
+            original: string;
+            text: string;
+        }>
+    >();
 
     for (const file of files) {
         const source = await env.app.vault.read(file);
@@ -134,7 +143,8 @@ async function buildExportFiles(
             if (
                 !selected.has(destination.path) &&
                 destination.extension.toLowerCase() === 'md'
-            ) continue;
+            )
+                continue;
 
             const replacement = rewrittenReference(
                 file.path,
@@ -176,7 +186,12 @@ function rewrittenReference(
     const start = reference.position.start.offset;
     const end = reference.position.end.offset;
     const original = reference.original;
-    if (!original || start < 0 || end <= start || source.slice(start, end) !== original)
+    if (
+        !original ||
+        start < 0 ||
+        end <= start ||
+        source.slice(start, end) !== original
+    )
         return null;
     const destination = relativePath(sourcePath, destinationPath);
     const fragment = reference.link.match(/([#^].*)$/)?.[1] ?? '';
@@ -196,12 +211,18 @@ function rewrittenReference(
 
 function applyRewrites(
     source: string,
-    rewrites: Array<{ start: number; end: number; original: string; text: string }>,
+    rewrites: Array<{
+        start: number;
+        end: number;
+        original: string;
+        text: string;
+    }>,
 ): string {
     const ordered = [...rewrites].sort((a, b) => b.start - a.start);
     let result = source;
     for (const rewrite of ordered) {
-        if (result.slice(rewrite.start, rewrite.end) !== rewrite.original) continue;
+        if (result.slice(rewrite.start, rewrite.end) !== rewrite.original)
+            continue;
         result =
             result.slice(0, rewrite.start) +
             rewrite.text +
@@ -221,10 +242,7 @@ function relativePath(sourcePath: string, destinationPath: string): string {
         sourceParts.shift();
         destinationParts.shift();
     }
-    const parts = [
-        ...sourceParts.map(() => '..'),
-        ...destinationParts,
-    ];
+    const parts = [...sourceParts.map(() => '..'), ...destinationParts];
     const path = parts.join('/');
     return path.startsWith('.') ? path : `./${path}`;
 }
@@ -234,12 +252,17 @@ function normalizeExportFiles(files: ExportFile[]): ExportFile[] {
     const caseFolded = new Map<string, string>();
     for (const file of files) {
         const path = file.path.replace(/\\/g, '/').replace(/^\/+/, '');
-        if (!path || path.split('/').some((part) => part === '..' || part === '.'))
+        if (
+            !path ||
+            path.split('/').some((part) => part === '..' || part === '.')
+        )
             throw new Error(`Unsafe export path: ${file.path}`);
         const folded = path.toLocaleLowerCase();
         const conflictingPath = caseFolded.get(folded);
         if (conflictingPath && conflictingPath !== path)
-            throw new Error(`Export paths collide: ${conflictingPath} and ${path}`);
+            throw new Error(
+                `Export paths collide: ${conflictingPath} and ${path}`,
+            );
         caseFolded.set(folded, path);
         byPath.set(path, { ...file, path });
     }
@@ -277,7 +300,11 @@ async function downloadZip(
         env.ui.notice(`Prepared ${notes}${extras} for download`);
     } catch (error) {
         console.error('ZIP export failed', error);
-        env.ui.notice(error instanceof Error ? error.message : 'Could not create ZIP export');
+        env.ui.notice(
+            error instanceof Error
+                ? error.message
+                : 'Could not create ZIP export',
+        );
     } finally {
         progress.hide();
     }
@@ -289,7 +316,9 @@ async function compressFiles(
 ): Promise<Blob> {
     const chunks: Uint8Array[] = [];
     let fail: (error: Error) => void = () => undefined;
-    const failed = new Promise<never>((_, reject) => { fail = reject; });
+    const failed = new Promise<never>((_, reject) => {
+        fail = reject;
+    });
     const zip = new Zip((error, chunk) => {
         if (error) fail(error);
         else chunks.push(chunk);
@@ -308,7 +337,9 @@ async function compressFiles(
                 };
             });
             entry.push(
-                typeof file.content === 'string' ? strToU8(file.content) : file.content,
+                typeof file.content === 'string'
+                    ? strToU8(file.content)
+                    : file.content,
                 true,
             );
             await entryDone;
@@ -319,5 +350,3 @@ async function compressFiles(
     await Promise.race([compress(), failed]);
     return new Blob(chunks as BlobPart[], { type: 'application/zip' });
 }
-
-

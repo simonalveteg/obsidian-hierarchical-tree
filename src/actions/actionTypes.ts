@@ -46,7 +46,13 @@ export type UiEnv = {
     notice(message: string): void;
     openFile(file: TFile): void;
     onReparented?(notes: NoteRef[], target: TFile): void;
-    manageIcon(files: TFile[], adjustSelection?: () => void): void;
+    manageIcon(
+        files: TFile[],
+        adjustSelection?: (
+            current: TFile[],
+            update: (files: TFile[]) => void,
+        ) => void,
+    ): void;
     showSortMenu(groupId: string): void;
     openGroupSettings?(groupId: string): void;
 };

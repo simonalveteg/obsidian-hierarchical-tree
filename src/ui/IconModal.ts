@@ -8,7 +8,13 @@ import {
     getIconIds,
     setIcon,
 } from 'obsidian';
+import { createElement } from 'react';
+import { flushSync } from 'react-dom';
+import { createRoot, type Root } from 'react-dom/client';
 import { frontmatterIcon } from './icons';
+import ActionModalLayout from './ActionModalLayout';
+import { createModalButtonRow } from './ModalButtonRow';
+import type { ActionSummaryProps } from './ActionSummary';
 import { noteActionNotice } from '../actions/notices';
 
 const CHUNK = 200;
@@ -16,8 +22,8 @@ const PREFIX = 'lucide-';
 
 export class IconModal extends Modal {
     private readonly all: string[];
-    private readonly current: string | null | undefined;
-    private readonly hasAnyIcon: boolean;
+    private current: string | null | undefined;
+    private hasAnyIcon: boolean;
     private selected: string | null | undefined;
     private filtered: string[] = [];
     private rendered = 0;
@@ -25,27 +31,45 @@ export class IconModal extends Modal {
     private applyBtn!: ButtonComponent;
     private removeBtn!: ButtonComponent;
     private titleIconEl!: HTMLElement;
+    private layoutRoot: Root | null = null;
+    private modalContent!: HTMLElement;
+    private modalFooter!: HTMLElement;
 
     constructor(
         app: App,
-        private readonly files: TFile[],
-        private readonly adjustSelection?: () => void,
+        private files: TFile[],
+        private readonly adjustSelection?: (
+            current: TFile[],
+            update: (files: TFile[]) => void,
+        ) => void,
         private readonly onSelect?: (icon: string | null) => void,
-        initialIcon?: string | null,
+        private readonly initialIcon?: string | null,
     ) {
         super(app);
         this.all = getIconIds()
             .filter((id) => id.startsWith(PREFIX))
             .map((id) => id.slice(PREFIX.length))
             .sort();
-        const icons = files.map((file) => frontmatterIcon(app, file));
+        this.hasAnyIcon = false;
+        this.updateCurrent();
+        this.selected = this.current;
+    }
+
+    private updateCurrent() {
+        const icons = this.files.map((file) => frontmatterIcon(this.app, file));
         this.hasAnyIcon = icons.some((icon) => icon !== null);
-        this.current = onSelect
-            ? (initialIcon ?? null)
+        this.current = this.onSelect
+            ? (this.initialIcon ?? null)
             : icons.every((icon) => icon === icons[0])
               ? (icons[0] ?? null)
               : undefined;
-        this.selected = this.current;
+    }
+
+    private updateFiles(files: TFile[]) {
+        this.files = files;
+        this.updateCurrent();
+        this.updateApply();
+        this.renderActionLayout();
     }
 
     static choose(
@@ -64,16 +88,13 @@ export class IconModal extends Modal {
             cls: 'note-tree-icon-title-icon',
         });
         titleEl.createSpan({
-            text: this.onSelect
-                ? 'Choose an icon'
-                : this.files.length === 1
-                  ? this.files[0]!.basename
-                  : `${this.files.length} notes`,
+            text: this.onSelect ? 'Choose an icon' : 'Change icon',
         });
         this.updateTitle();
-        contentEl.addClass('note-tree-icon-modal');
+        this.layoutRoot = createRoot(contentEl);
+        this.renderActionLayout();
 
-        const search = contentEl.createEl('input', {
+        const search = this.modalContent.createEl('input', {
             type: 'search',
             placeholder: `Search ${this.all.length} icons...`,
             cls: 'note-tree-icon-search',
@@ -83,45 +104,60 @@ export class IconModal extends Modal {
             debounce(() => this.filter(search.value), 100, true),
         );
 
-        this.gridEl = contentEl.createDiv({ cls: 'note-tree-icon-grid' });
+        this.gridEl = this.modalContent.createDiv({
+            cls: 'note-tree-icon-grid',
+        });
         this.gridEl.addEventListener('scroll', () => {
             const el = this.gridEl;
             if (el.scrollTop + el.clientHeight >= el.scrollHeight - 200)
                 this.renderMore();
         });
 
-        const footer = contentEl.createDiv({ cls: 'note-tree-icon-footer' });
+        const footer = this.modalFooter;
 
-        this.removeBtn = new ButtonComponent(footer)
-            .setButtonText('Remove icon')
-            .setWarning()
-            .onClick(() => this.select(null));
-
-        if (this.adjustSelection) {
-            new ButtonComponent(footer)
-                .setButtonText('Adjust selection')
-                .onClick(() => {
-                    this.close();
-                    this.adjustSelection?.();
-                });
-        }
-
-        footer.createDiv({ cls: 'note-tree-icon-spacer' });
-
-        new ButtonComponent(footer)
-            .setButtonText('Cancel')
-            .onClick(() => this.close());
-
-        this.applyBtn = new ButtonComponent(footer)
-            .setButtonText('Apply')
-            .setCta()
-            .onClick(() => {
-                if (this.selected === undefined) return;
-                if (this.onSelect) {
-                    this.onSelect(this.selected);
-                    this.close();
-                } else void this.save(this.selected);
-            });
+        const footerButtons = createModalButtonRow(footer, {
+            left: [
+                {
+                    id: 'remove',
+                    label: 'Remove icon',
+                    warning: true,
+                    onClick: () => this.select(null),
+                },
+                ...(this.adjustSelection
+                    ? [
+                          {
+                              id: 'adjust-selection',
+                              label: 'Adjust selection',
+                              onClick: () =>
+                                  this.adjustSelection?.(this.files, (files) =>
+                                      this.updateFiles(files),
+                                  ),
+                          },
+                      ]
+                    : []),
+            ],
+            right: [
+                {
+                    id: 'cancel',
+                    label: 'Cancel',
+                    onClick: () => this.close(),
+                },
+                {
+                    id: 'apply',
+                    label: 'Apply',
+                    cta: true,
+                    onClick: () => {
+                        if (this.selected === undefined) return;
+                        if (this.onSelect) {
+                            this.onSelect(this.selected);
+                            this.close();
+                        } else void this.save(this.selected);
+                    },
+                },
+            ],
+        });
+        this.removeBtn = footerButtons.get('remove')!;
+        this.applyBtn = footerButtons.get('apply')!;
         this.updateApply();
 
         this.filter('');
@@ -130,6 +166,8 @@ export class IconModal extends Modal {
     }
 
     onClose() {
+        this.layoutRoot?.unmount();
+        this.layoutRoot = null;
         this.contentEl.empty();
     }
 
@@ -168,7 +206,53 @@ export class IconModal extends Modal {
             );
         }
         this.updateApply();
+        this.renderActionLayout();
         this.updateTitle();
+    }
+
+    private renderActionLayout() {
+        const root = this.layoutRoot;
+        if (!root) return;
+        const iconLabel =
+            typeof this.selected === 'string'
+                ? this.selected
+                : this.selected === null
+                  ? 'Remove icon'
+                  : 'Choose an icon';
+        const summary: ActionSummaryProps | null =
+            this.files.length > 0
+                ? {
+                      summary: `Changing icon for ${this.files.length} ${this.files.length === 1 ? 'file' : 'files'}`,
+                      files: this.files,
+                      targetLabel: 'Icon:',
+                      targetValue: iconLabel,
+                      targetIcon:
+                          typeof this.selected === 'string'
+                              ? this.selected
+                              : undefined,
+                      className: 'note-tree-icon-change-summary',
+                      detailsClassName: 'note-tree-icon-change-summary-details',
+                      targetClassName: 'note-tree-icon-change-summary-target',
+                      targetValueClassName:
+                          'note-tree-icon-change-summary-value',
+                      filesLabel: 'Files affected by this icon change',
+                  }
+                : null;
+        flushSync(() =>
+            root.render(
+                createElement(ActionModalLayout, {
+                    summary,
+                    contentClassName: 'note-tree-icon-modal',
+                    footerClassName: 'note-tree-icon-footer',
+                    onContentReady: (element) => {
+                        if (element) this.modalContent = element;
+                    },
+                    onFooterReady: (element) => {
+                        if (element) this.modalFooter = element;
+                    },
+                }),
+            ),
+        );
     }
 
     private updateTitle() {

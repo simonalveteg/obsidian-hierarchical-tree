@@ -8,7 +8,13 @@ import {
     TFile,
     TFolder,
 } from 'obsidian';
+import { createElement } from 'react';
+import { flushSync } from 'react-dom';
+import { createRoot, type Root } from 'react-dom/client';
 import type { ParentIndex } from '../core/notes';
+import ActionModalLayout from './ActionModalLayout';
+import { createModalButtonRow } from './ModalButtonRow';
+import type { ActionSummaryProps } from './ActionSummary';
 import { DescendantSelectionModal } from './DescendantSelectionModal';
 import { SelectionOperation } from './selectionOperation';
 
@@ -82,7 +88,9 @@ class CreateFolderModal extends Modal {
 
 class FolderPickerModal extends Modal {
     private settled = false;
-    private moveSummary!: HTMLElement;
+    private layoutRoot: Root | null = null;
+    private modalContent!: HTMLElement;
+    private modalFooter!: HTMLElement;
     private search!: HTMLInputElement;
     private list!: HTMLElement;
     private confirmButton!: ButtonComponent;
@@ -105,42 +113,52 @@ class FolderPickerModal extends Modal {
 
     onOpen() {
         this.setTitle('Move to folder');
-        this.search = this.contentEl.createEl('input', {
+        this.layoutRoot = createRoot(this.contentEl);
+        this.renderActionLayout();
+
+        this.search = this.modalContent.createEl('input', {
             type: 'search',
             placeholder: 'Find a folder...',
             cls: 'note-tree-folder-search',
             attr: { 'aria-label': 'Find or create a folder' },
         });
         this.search.addEventListener('input', () => this.renderFolders());
-        this.list = this.contentEl.createDiv({
+        this.list = this.modalContent.createDiv({
             cls: 'note-tree-folder-list',
             attr: { role: 'tree', 'aria-label': 'Folders' },
         });
         this.renderFolders();
-        this.moveSummary = this.contentEl.createDiv({
-            cls: 'note-tree-folder-move-summary',
-            attr: { 'aria-live': 'polite' },
-        });
-        this.renderMoveSummary();
 
-        const footer = this.contentEl.createDiv({
-            cls: 'modal-button-container',
+        const footerButtons = createModalButtonRow(this.modalFooter, {
+            left: [
+                {
+                    id: 'adjust-selection',
+                    label: 'Adjust selection',
+                    onClick: () => this.adjustSelection(),
+                },
+            ],
+            right: [
+                {
+                    id: 'cancel',
+                    label: 'Cancel',
+                    onClick: () => this.close(),
+                },
+                {
+                    id: 'confirm',
+                    label: 'Move to folder',
+                    cta: true,
+                    disabled: true,
+                    onClick: () => this.confirmSelection(),
+                },
+            ],
         });
-        new ButtonComponent(footer)
-            .setButtonText('Adjust selection')
-            .onClick(() => this.adjustSelection());
-        this.confirmButton = new ButtonComponent(footer)
-            .setButtonText('Move to folder')
-            .setCta()
-            .setDisabled(true)
-            .onClick(() => this.confirmSelection());
-        new ButtonComponent(footer)
-            .setButtonText('Cancel')
-            .onClick(() => this.close());
+        this.confirmButton = footerButtons.get('confirm')!;
         this.search.focus();
     }
 
     onClose() {
+        this.layoutRoot?.unmount();
+        this.layoutRoot = null;
         this.contentEl.empty();
         if (!this.settled) this.resolveFolder(null);
     }
@@ -312,32 +330,38 @@ class FolderPickerModal extends Modal {
         return `note-tree-folder-option${this.selectedPath === path ? ' is-selected' : ''}`;
     }
 
-    private renderMoveSummary() {
-        this.moveSummary.empty();
+    private renderActionLayout() {
+        const root = this.layoutRoot;
+        if (!root) return;
         const fileCount = this.selectedFiles.length;
-        const files = this.moveSummary.createEl('details', {
-            cls: 'note-tree-folder-move-summary-files',
-        });
-        files.createEl('summary', {
-            text: `Moving ${fileCount} ${fileCount === 1 ? 'file' : 'files'}`,
-        });
-        const list = files.createEl('ul');
-        for (const file of this.selectedFiles)
-            list.createEl('li', { text: file.path });
-
-        const destination = this.moveSummary.createDiv({
-            cls: 'note-tree-folder-move-summary-destination',
-        });
         const hasDestination = this.selectedPath !== null;
-        destination.createSpan({ text: 'Destination: ' });
-        destination.createSpan({
-            cls: hasDestination
-                ? 'note-tree-folder-move-summary-path'
-                : 'note-tree-folder-move-summary-empty',
-            text: hasDestination
+        const summary: ActionSummaryProps = {
+            summary: `Moving ${fileCount} ${fileCount === 1 ? 'file' : 'files'}`,
+            files: this.selectedFiles,
+            targetLabel: 'Destination:',
+            targetValue: hasDestination
                 ? this.selectedPath || 'Vault root'
                 : 'Choose a folder',
-        });
+            targetValueClassName: hasDestination
+                ? 'note-tree-folder-move-summary-path'
+                : 'note-tree-folder-move-summary-empty',
+            filesLabel: 'Files being moved',
+        };
+        flushSync(() =>
+            root.render(
+                createElement(ActionModalLayout, {
+                    summary,
+                    contentClassName: 'note-tree-folder-picker-content',
+                    footerClassName: 'modal-button-container',
+                    onContentReady: (element) => {
+                        if (element) this.modalContent = element;
+                    },
+                    onFooterReady: (element) => {
+                        if (element) this.modalFooter = element;
+                    },
+                }),
+            ),
+        );
     }
 
     private activateFolder(path: string, expandable: boolean) {
@@ -347,7 +371,7 @@ class FolderPickerModal extends Modal {
         }
         this.selectedPath = path;
         this.renderFolders();
-        this.renderMoveSummary();
+        this.renderActionLayout();
         this.updateConfirmButton();
     }
 
@@ -387,7 +411,7 @@ class FolderPickerModal extends Modal {
             SelectionOperation.AssignFolder,
             (files) => {
                 this.selectedFiles = files;
-                this.renderMoveSummary();
+                this.renderActionLayout();
             },
         ).open();
     }
@@ -404,7 +428,7 @@ class FolderPickerModal extends Modal {
                 this.expanded.add(current);
             }
             this.renderFolders();
-            this.renderMoveSummary();
+            this.renderActionLayout();
             this.updateConfirmButton();
             return true;
         } catch (error) {
