@@ -2,7 +2,6 @@ import { FileSystemAdapter, type TFile } from 'obsidian';
 import { UiSection, UiTarget, type ActionDef, type Env, type Selection } from './actionTypes';
 import { getSelectedSubtreeFiles } from './selectedNotes';
 import { noteActionNotice } from './notices';
-import { DescendantSelectionModal } from '../ui/DescendantSelectionModal';
 import { NoteActionModal } from '../ui/NoteActionModal';
 import { SelectionOperation } from '../ui/selectionOperation';
 
@@ -17,20 +16,13 @@ export const deleteNoteAction: ActionDef = {
         if (roots.length === 0) return;
         const candidates = getSelectedSubtreeFiles(roots, env);
         const onConfirm = (files: TFile[]) => deleteFiles(files, env);
-        if (roots.length === 1) {
-            new NoteActionModal(
-                env.app,
-                candidates,
-                roots,
-                env.parentIndex,
-                SelectionOperation.Delete,
-                onConfirm,
-            ).open();
-            return;
-        }
-        new DescendantSelectionModal(
-            env.app, candidates, roots, env.parentIndex,
-            SelectionOperation.Delete, onConfirm,
+        new NoteActionModal(
+            env.app,
+            candidates,
+            roots,
+            env.parentIndex,
+            SelectionOperation.Delete,
+            onConfirm,
         ).open();
     },
 };

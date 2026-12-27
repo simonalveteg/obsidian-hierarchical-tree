@@ -3,6 +3,7 @@ import { createElement } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import type { ParentIndex } from '../core/notes';
+import ActionSummary from './ActionSummary';
 import ExportSummary from './ExportSummary';
 import { DescendantSelectionModal } from './DescendantSelectionModal';
 import { createModalButtonRow } from './ModalButtonRow';
@@ -41,7 +42,7 @@ export class NoteActionModal extends Modal {
         this.summaryEl = this.contentEl.createDiv({
             cls: 'note-tree-action-selection',
         });
-        if (this.operation === SelectionOperation.Export)
+        if (this.operation === SelectionOperation.Export || this.operation === SelectionOperation.Delete)
             this.summaryRoot = createRoot(this.summaryEl);
         this.renderSummary();
 
@@ -81,16 +82,30 @@ export class NoteActionModal extends Modal {
     }
 
     private renderSummary() {
-        if (this.operation === SelectionOperation.Export) {
+        if (
+            this.operation === SelectionOperation.Export ||
+            this.operation === SelectionOperation.Delete
+        ) {
             const root = this.summaryRoot;
             if (!root) return;
-            flushSync(() =>
-                root.render(
-                    createElement(ExportSummary, {
-                        files: this.selectedFiles,
-                    }),
-                ),
-            );
+            const count = this.selectedFiles.length;
+            if (this.operation === SelectionOperation.Export) {
+                flushSync(() =>
+                    root.render(createElement(ExportSummary, { files: this.selectedFiles })),
+                );
+            } else {
+                flushSync(() =>
+                    root.render(
+                        createElement(ActionSummary, {
+                            summary: `Deleting ${count} ${count === 1 ? 'note' : 'notes'}`,
+                            files: this.selectedFiles,
+                            targetLabel: 'Action:',
+                            targetValue: 'Move to trash',
+                            filesLabel: 'Notes being deleted',
+                        }),
+                    ),
+                );
+            }
             return;
         }
 
