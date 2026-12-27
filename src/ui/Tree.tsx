@@ -1,5 +1,6 @@
 import {
     useEffect,
+    useLayoutEffect,
     useMemo,
     useRef,
     useState,
@@ -7,7 +8,6 @@ import {
     type CSSProperties,
     type DragEvent,
     type MouseEvent as ReactMouseEvent,
-    type ReactNode,
 } from 'react';
 import { setIcon, type TFile } from 'obsidian';
 import {
@@ -16,9 +16,12 @@ import {
     type ItemInstance,
 } from '@headless-tree/core';
 import { useTree } from '@headless-tree/react';
+import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import { nodeLabel, type TreeNode } from '../core/tree';
 import type { NoteRef } from '../core/notes';
 import type { TreeStore } from './store';
+
+const ROW_HEIGHT = 28;
 
 export interface TreeActions {
     onOpen: (file: TFile, newTab?: boolean) => void;
@@ -102,6 +105,12 @@ function GroupTree({
         if (searching && !expanded.includes(root.key)) expanded.push(root.key);
         return expanded;
     }, [expandedKey, searching, root.key]);
+    const container = useRef<HTMLDivElement>(null);
+    const virtualizerRef = useRef<ReturnType<
+        typeof useVirtualizer<HTMLElement, Element>
+    > | null>(null);
+    const itemIndexesRef = useRef<Map<string, number>>(new Map());
+    const [scrollMargin, setScrollMargin] = useState(0);
     const tree = useTree<Entry>({
         rootItemId: syntheticRoot,
         state: { expandedItems, focusedItem: store.focusedKey },
@@ -123,6 +132,11 @@ function GroupTree({
         setFocusedItem: (value) => {
             store.focusedKey =
                 typeof value === 'function' ? value(store.focusedKey) : value;
+        },
+        scrollToItem: (item) => {
+            const index = itemIndexesRef.current.get(item.getId());
+            if (index !== undefined)
+                virtualizerRef.current?.scrollToIndex(index, { align: 'auto' });
         },
         getItemName: (item) => nodeLabel(item.getItemData().node),
         isItemFolder: (item) =>
@@ -149,57 +163,97 @@ function GroupTree({
         },
         features: [syncDataLoaderFeature, hotkeysCoreFeature],
     });
-    const container = useRef<HTMLDivElement>(null);
     useEffect(() => {
         tree.rebuildTree();
     }, [tree, entries]);
-    useEffect(() => {
-        const row = container.current?.querySelector<HTMLElement>(
-            '.note-tree-row.is-reveal-target',
-        );
+    useLayoutEffect(() => {
         const scrollable = container.current?.parentElement;
-        if (!row || !scrollable) return;
-        const rowRect = row.getBoundingClientRect();
-        const boxRect = scrollable.getBoundingClientRect();
-        const top = rowRect.top - boxRect.top + scrollable.scrollTop;
-        scrollable.scrollTo({
-            top:
-                rowRect.height <= boxRect.height
-                    ? top - boxRect.height / 2 + rowRect.height / 2
-                    : top,
+        const updateOffset = () => {
+            const element = container.current;
+            const viewport = element?.parentElement;
+            if (!element || !viewport) return;
+            const next =
+                element.getBoundingClientRect().top -
+                viewport.getBoundingClientRect().top +
+                viewport.scrollTop;
+            setScrollMargin((current) => (current === next ? current : next));
+        };
+        updateOffset();
+        if (!scrollable) return;
+        const observer = new MutationObserver(updateOffset);
+        observer.observe(scrollable, {
+            attributes: true,
+            attributeFilter: ['style'],
+            childList: true,
+            subtree: true,
         });
-    }, [store.selectedKey, root]);
+        return () => observer.disconnect();
+    }, []);
+    const items = tree.getItems().filter((item) => entries.has(item.getId()));
+    const itemIndexes = new Map(
+        items.map((item, index) => [item.getId(), index]),
+    );
+    itemIndexesRef.current = itemIndexes;
+    const emptyGroup =
+        root.kind === 'group' &&
+        entries.get(root.key)?.children.length === 0 &&
+        store.expanded.has(root.key) &&
+        !searching;
+    const subtreeEndIndexes = new Map(
+        items.map((item, index) => [item.getId(), index]),
+    );
+    for (let index = 0; index < items.length; index++) {
+        let parentId = items[index]!.getItemMeta().parentId;
+        while (itemIndexes.has(parentId)) {
+            subtreeEndIndexes.set(parentId, index);
+            const parentIndex = itemIndexes.get(parentId)!;
+            parentId = items[parentIndex]!.getItemMeta().parentId;
+        }
+    }
+    if (emptyGroup) subtreeEndIndexes.set(root.key, items.length);
+    const rangeExtractor = (
+        range: Parameters<typeof defaultRangeExtractor>[0],
+    ) => {
+        const indexes = new Set(defaultRangeExtractor(range));
+        for (const index of [...indexes]) {
+            if (index >= items.length) continue;
+            const item = items[index];
+            if (!item) continue;
+            let parentId = item.getItemMeta().parentId;
+            while (itemIndexes.has(parentId)) {
+                const parentIndex = itemIndexes.get(parentId)!;
+                indexes.add(parentIndex);
+                parentId = items[parentIndex]!.getItemMeta().parentId;
+            }
+        }
+        return [...indexes].sort((left, right) => left - right);
+    };
+    const virtualizer = useVirtualizer({
+        count: items.length + Number(emptyGroup),
+        getScrollElement: () => container.current?.parentElement ?? null,
+        estimateSize: () => ROW_HEIGHT,
+        initialRect: {
+            height: container.current?.parentElement?.clientHeight || 400,
+            width: container.current?.parentElement?.clientWidth || 320,
+        },
+        getItemKey: (index) => items[index]?.getId() ?? `${root.key}:empty`,
+        overscan: 8,
+        rangeExtractor,
+        scrollMargin,
+    });
+    virtualizerRef.current = virtualizer;
+    useEffect(() => {
+        if (!store.selectedKey) return;
+        const index = itemIndexes.get(store.selectedKey);
+        if (index !== undefined)
+            virtualizer.scrollToIndex(index, { align: 'center' });
+    }, [store.selectedKey, root, store.searchResults, virtualizer]);
     const containerProps = tree.getContainerProps(
         root.kind === 'group' ? root.group.label : 'Notes',
     );
     const registerContainer = containerProps.ref as (
         element: HTMLElement | null,
     ) => void;
-    const childrenByParent = new Map<string, ItemInstance<Entry>[]>();
-    for (const item of tree.getItems()) {
-        if (!entries.has(item.getId())) continue;
-        const parentId = item.getItemMeta().parentId;
-        const siblings = childrenByParent.get(parentId) ?? [];
-        siblings.push(item);
-        childrenByParent.set(parentId, siblings);
-    }
-    const renderItems = (parentId: string): ReactNode =>
-        childrenByParent.get(parentId)?.map((item) => {
-            const entry = entries.get(item.getId())!;
-            return (
-                <TreeRow
-                    key={item.getId()}
-                    item={item}
-                    entry={entry}
-                    store={store}
-                    groupId={groupId}
-                    actions={actions}
-                    searching={searching}
-                >
-                    {renderItems(item.getId())}
-                </TreeRow>
-            );
-        });
     return (
         <div
             {...containerProps}
@@ -208,8 +262,55 @@ function GroupTree({
                 registerContainer(element);
             }}
             className="note-tree"
+            style={{
+                height: virtualizer.getTotalSize(),
+                flex: 'none',
+                position: 'relative',
+            }}
         >
-            {renderItems(syntheticRoot)}
+            {virtualizer.getVirtualItems().map((virtualItem) => {
+                if (virtualItem.index >= items.length)
+                    return (
+                        <div
+                            key={`${root.key}:empty`}
+                            className="note-tree-empty"
+                            style={
+                                {
+                                    '--level': 1,
+                                    position: 'absolute',
+                                    insetInline: 0,
+                                    height: ROW_HEIGHT,
+                                    top: virtualItem.start - scrollMargin,
+                                } as CSSProperties
+                            }
+                        >
+                            No matching notes
+                        </div>
+                    );
+                const item = items[virtualItem.index];
+                if (!item) return null;
+                const entry = entries.get(item.getId())!;
+                const endIndex = subtreeEndIndexes.get(item.getId())!;
+                return (
+                    <TreeRow
+                        key={item.getId()}
+                        item={item}
+                        entry={entry}
+                        store={store}
+                        groupId={groupId}
+                        actions={actions}
+                        searching={searching}
+                        style={{
+                            position: 'absolute',
+                            insetInline: 0,
+                            top: virtualItem.start - scrollMargin,
+                            height:
+                                (endIndex - virtualItem.index + 1) * ROW_HEIGHT,
+                            pointerEvents: 'none',
+                        }}
+                    />
+                );
+            })}
         </div>
     );
 }
@@ -221,12 +322,12 @@ function TreeRow({
     groupId,
     actions,
     searching,
-    children,
+    style,
 }: Props & {
     item: ItemInstance<Entry>;
     entry: Entry;
     searching: boolean;
-    children: ReactNode;
+    style: CSSProperties;
 }) {
     const { node, parent } = entry;
     const file = node.kind === 'file' ? node.file : null;
@@ -320,6 +421,7 @@ function TreeRow({
             className="note-tree-item"
             data-key={node.key}
             aria-selected={selected}
+            style={style}
             onClick={onClick}
             onKeyDown={(event) => {
                 if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -370,7 +472,9 @@ function TreeRow({
         >
             <div
                 className={`note-tree-row${selected ? ' is-selected' : ''}${node.key === store.selectedKey ? ' is-reveal-target' : ''}${dragOver === 'move' ? ' note-tree-drop-target' : ''}${dragOver === 'add' ? ' note-tree-drop-target-add' : ''}`}
-                style={{ '--level': level } as CSSProperties}
+                style={
+                    { '--level': level, pointerEvents: 'auto' } as CSSProperties
+                }
                 draggable={file !== null}
             >
                 {item.isFolder() ? (
@@ -403,18 +507,6 @@ function TreeRow({
                     {entry.children.length || ''}
                 </span>
             </div>
-            {node.kind === 'group' &&
-                entry.children.length === 0 &&
-                expanded &&
-                !searching && (
-                    <div
-                        className="note-tree-empty"
-                        style={{ '--level': level + 1 } as CSSProperties}
-                    >
-                        No matching notes
-                    </div>
-                )}
-            {children && <div role="group">{children}</div>}
         </div>
     );
 }

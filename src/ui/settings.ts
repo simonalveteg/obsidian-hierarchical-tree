@@ -199,7 +199,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
         heading.createDiv({ cls: 'setting-item-name', text: 'Icon rules' });
         heading.createDiv({
             cls: 'setting-item-description',
-            text: 'Give matching notes an icon. The first matching rule wins, and a note\'s own icon property takes precedence.',
+            text: 'Give matching notes an icon.',
         });
         toolbar
             .createEl('button', { cls: 'mod-cta', text: 'Add rule', attr: { type: 'button' } })

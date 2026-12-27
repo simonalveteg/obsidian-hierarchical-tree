@@ -12,8 +12,55 @@ global.navigator = dom.window.navigator;
 global.HTMLElement = dom.window.HTMLElement;
 global.HTMLInputElement = dom.window.HTMLInputElement;
 global.Node = dom.window.Node;
+global.MutationObserver = dom.window.MutationObserver;
+Object.defineProperties(dom.window.HTMLElement.prototype, {
+    clientHeight: { configurable: true, get: () => 400 },
+    clientWidth: { configurable: true, get: () => 320 },
+    scrollHeight: {
+        configurable: true,
+        get() {
+            return Array.from(this.children).reduce(
+                (height, child) =>
+                    height + (Number.parseFloat(child.style.height) || 0),
+                0,
+            );
+        },
+    },
+});
+dom.window.HTMLElement.prototype.getBoundingClientRect = function () {
+    let top = 0;
+    let height = 400;
+    if (this.classList.contains('note-tree')) {
+        const viewport = this.parentElement;
+        for (const sibling of viewport.children) {
+            if (sibling === this) break;
+            top += Number.parseFloat(sibling.style.height) || 0;
+            top += 8;
+        }
+        top -= viewport.scrollTop;
+        height = Number.parseFloat(this.style.height) || 0;
+    }
+    return {
+        x: 0,
+        y: top,
+        top,
+        left: 0,
+        right: 320,
+        bottom: top + height,
+        width: 320,
+        height,
+        toJSON() {},
+    };
+};
 global.IS_REACT_ACT_ENVIRONMENT = true;
-dom.window.HTMLElement.prototype.scrollTo = function () {};
+dom.window.requestAnimationFrame = (callback) =>
+    dom.window.setTimeout(() => callback(Date.now()), 0);
+dom.window.cancelAnimationFrame = (id) => dom.window.clearTimeout(id);
+dom.window.HTMLElement.prototype.scrollTo = function (options, left) {
+    const top = typeof options === 'object' ? options.top : left;
+    if (typeof top === 'number') this.scrollTop = top;
+    this.dispatchEvent(new dom.window.Event('scroll'));
+};
 
 const React = require('react');
 const { act } = React;
@@ -554,6 +601,77 @@ test('coordinates distinct occurrences and drops across groups', async () => {
     );
     await act(async () => drag(row(target.key), 'drop'));
     assert.deepEqual(drops, [['test', 'Target.md', false]]);
+    await act(async () => root.unmount());
+    container.remove();
+});
+
+test('virtualizes expanded rows and search results while revealing offscreen notes', async () => {
+    const parent = file('Parent');
+    const children = Array.from({ length: 200 }, (_, index) => {
+        const child = file(`Child-${index}`);
+        child.key = `${parent.key}/${child.file.path}`;
+        return child;
+    });
+    parent.children = children;
+    const group = {
+        kind: 'group',
+        key: 'group:test',
+        group: { id: 'test', label: 'Test' },
+        children: [parent],
+        icon: null,
+    };
+    const store = new TreeStore();
+    store.roots = [group];
+    store.expanded.add(group.key);
+    store.expanded.add(parent.key);
+    const actions = {
+        onOpen: () => {},
+        onContextMenu: () => {},
+        prepareDrag: (notes) => notes,
+        canDrop: () => true,
+        tryDrop: async () => true,
+    };
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () =>
+        root.render(
+            React.createElement(Tree, { store, groupId: 'test', actions }),
+        ),
+    );
+    const row = (key) => container.querySelector(`[data-key="${key}"]`);
+    assert.ok(row(group.key));
+    assert.ok(row(parent.key));
+    assert.equal(row(group.key).style.transform, '');
+    assert.equal(row(parent.key).style.top, '28px');
+    assert.equal(row(children.at(-1).key), null);
+    assert.ok(container.querySelectorAll('.note-tree-item').length < 40);
+    assert.equal(Number.parseFloat(row(parent.key).style.height), 201 * 28);
+
+    await act(async () =>
+        store.selectNote(children.at(-1).key, {
+            file: children.at(-1).file,
+            parent: parent.file,
+            groupId: 'test',
+        }),
+    );
+    await act(
+        async () => new Promise((resolve) => window.setTimeout(resolve, 20)),
+    );
+    assert.ok(container.scrollTop > 0);
+    assert.ok(row(children.at(-1).key));
+    assert.ok(row(group.key));
+    assert.ok(row(parent.key));
+    assert.ok(container.querySelectorAll('.note-tree-item').length < 40);
+
+    await act(async () => {
+        store.searchResults = new Map([
+            ['test', children.map((node) => ({ node, parent: parent.file }))],
+        ]);
+    });
+    assert.equal(row(parent.key), null);
+    assert.ok(row(children.at(-1).key));
+    assert.ok(container.querySelectorAll('.note-tree-item').length < 40);
     await act(async () => root.unmount());
     container.remove();
 });
