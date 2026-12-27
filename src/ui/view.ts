@@ -7,15 +7,20 @@ import {
     getAllTags,
     getLinkpath,
 } from 'obsidian';
-import { mount, unmount } from 'svelte';
-import { buildParentIndex, type NoteRef, type ParentIndex } from '../core/notes';
+import { createElement, Fragment } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import {
+    buildParentIndex,
+    type NoteRef,
+    type ParentIndex,
+} from '../core/notes';
 import { buildRoots, collectFiles, type TreeNode } from '../core/tree';
 import { isNoteHidden } from '../core/exclusions';
 import { canDrop, topLevelNotes, tryDrop } from '../actions/reparent';
 import { ActionSource, type Env } from '../actions/selection';
 import type { NoteHierarchySettings } from '../settings';
 import { createGroups, type GroupSet } from '../core/groups';
-import { TreeStore } from './store.svelte';
+import { TreeStore } from './store';
 import {
     showGroupSortMenu,
     showMenu,
@@ -29,18 +34,16 @@ import { copyNotePath } from '../actions/noteActions';
 import { noteActionNotice } from '../actions/notices';
 import { frontmatterIcon } from './icons';
 import { resolveRuleIcon } from '../core/iconRules';
-import { createTreeToolbar } from './toolbar.svelte';
+import { createTreeToolbar } from './toolbar';
 import { type SortId } from '../core/sorting';
-import Tree from './Tree.svelte';
+import Tree from './Tree';
 
 export const VIEW_TYPE_NOTE_TREE = 'note-tree-view';
-
-type MountedTree = ReturnType<typeof mount>;
 
 export class NoteTreeView extends ItemView {
     private readonly store = new TreeStore();
     private groups: GroupSet;
-    private components: MountedTree[] = [];
+    private reactRoot: Root | null = null;
     private parentIndex: ParentIndex = new Map();
     private signatures = new Map<string, string>();
     private activeFile: TFile | null = null;
@@ -54,11 +57,14 @@ export class NoteTreeView extends ItemView {
     private searchStatus: HTMLElement | null = null;
     private mountedGroupIds: string[] = [];
     private remountTrees: (() => Promise<void>) | null = null;
-    private treeRemount = Promise.resolve();
-    private rebuild = debounce(() => {
-        this.refreshTrees();
-        this.scheduleSearch();
-    }, 300, true);
+    private rebuild = debounce(
+        () => {
+            this.refreshTrees();
+            this.scheduleSearch();
+        },
+        300,
+        true,
+    );
 
     constructor(
         leaf: WorkspaceLeaf,
@@ -176,9 +182,9 @@ export class NoteTreeView extends ItemView {
                     parentIndex: this.parentIndex,
                     ui: {
                         sortMenuItems: (id) => {
-                            const target = this.sortControls.targets().find(
-                                (candidate) => candidate.id === id,
-                            );
+                            const target = this.sortControls
+                                .targets()
+                                .find((candidate) => candidate.id === id);
                             return target
                                 ? targetSortMenuItems(target, this.sortControls)
                                 : [];
@@ -186,8 +192,11 @@ export class NoteTreeView extends ItemView {
                         confirm: (title, message) =>
                             confirmModal(this.app, title, message),
                         copyPath: (file, absolute) =>
-                            copyNotePath(file, absolute, this.app, (message) =>
-                                new Notice(message),
+                            copyNotePath(
+                                file,
+                                absolute,
+                                this.app,
+                                (message) => new Notice(message),
                             ),
                         pickFiles: async () => {
                             const file = await pickNote(this.app);
@@ -195,7 +204,9 @@ export class NoteTreeView extends ItemView {
                         },
                         notice: (message) => new Notice(message),
                         openFile: (file) => {
-                            void this.app.workspace.getLeaf(false).openFile(file);
+                            void this.app.workspace
+                                .getLeaf(false)
+                                .openFile(file);
                         },
                         manageIcon: (files, adjustSelection) =>
                             new IconModal(
@@ -219,11 +230,8 @@ export class NoteTreeView extends ItemView {
             },
             prepareDrag: (candidates: NoteRef[]) =>
                 topLevelNotes(this.parentIndex, candidates),
-            canDrop: (
-                candidates: NoteRef[],
-                target: TFile,
-                add: boolean,
-            ) => canDrop(this.parentIndex, candidates, target, add),
+            canDrop: (candidates: NoteRef[], target: TFile, add: boolean) =>
+                canDrop(this.parentIndex, candidates, target, add),
             tryDrop: async (
                 candidates: NoteRef[],
                 target: TFile,
@@ -233,8 +241,8 @@ export class NoteTreeView extends ItemView {
                 const moveCandidates = add
                     ? candidates.filter(
                           (candidate) =>
-                              (this.parentIndex.get(candidate.file.path)?.length ??
-                                  0) === 0,
+                              (this.parentIndex.get(candidate.file.path)
+                                  ?.length ?? 0) === 0,
                       )
                     : candidates;
                 const hasNotesOutsideTargetFolder = moveCandidates.some(
@@ -257,7 +265,9 @@ export class NoteTreeView extends ItemView {
                     this.settings.parentKey,
                     moveFiles
                         ? add
-                            ? new Set(moveCandidates.map((note) => note.file.path))
+                            ? new Set(
+                                  moveCandidates.map((note) => note.file.path),
+                              )
                             : true
                         : false,
                 ).then((success) => {
@@ -265,27 +275,34 @@ export class NoteTreeView extends ItemView {
                         new Notice(
                             `${noteActionNotice(
                                 add ? 'Parent added for' : 'Parent changed for',
-                                candidates.map((candidate) => candidate.file.path),
+                                candidates.map(
+                                    (candidate) => candidate.file.path,
+                                ),
                             )} to ${target.path}`,
                         );
                     return success;
                 });
             },
         };
+        this.reactRoot = createRoot(treeContainer);
         const mountGroups = () => {
-            this.components = [
-                this.groups.vault,
-                this.groups.orphans,
-                ...this.groups.custom,
-            ].map((group) =>
-                mount(Tree, {
-                    target: treeContainer,
-                    props: {
-                        store: this.store,
-                        groupId: group.id,
-                        actions,
-                    },
-                }),
+            this.reactRoot?.render(
+                createElement(
+                    Fragment,
+                    null,
+                    [
+                        this.groups.vault,
+                        this.groups.orphans,
+                        ...this.groups.custom,
+                    ].map((group) =>
+                        createElement(Tree, {
+                            key: group.id,
+                            store: this.store,
+                            groupId: group.id,
+                            actions,
+                        }),
+                    ),
+                ),
             );
         };
         this.mountedGroupIds = [
@@ -293,23 +310,7 @@ export class NoteTreeView extends ItemView {
             this.groups.orphans.id,
             ...this.groups.custom.map((group) => group.id),
         ];
-        this.remountTrees = () => {
-            this.treeRemount = this.treeRemount.then(async () => {
-                const scrollTop = treeContainer.scrollTop;
-                const previous = this.components;
-                this.components = [];
-                await Promise.all(previous.map((component) => unmount(component)));
-                if (this.remountTrees) {
-                    mountGroups();
-                    treeContainer.scrollTop = scrollTop;
-                    // Rows may render after mount, so the container can be too short at first.
-                    requestAnimationFrame(() => {
-                        treeContainer.scrollTop = scrollTop;
-                    });
-                }
-            });
-            return this.treeRemount;
-        };
+        this.remountTrees = async () => mountGroups();
         mountGroups();
 
         this.refreshTrees();
@@ -333,14 +334,10 @@ export class NoteTreeView extends ItemView {
             }),
         );
         this.registerEvent(
-            this.app.workspace.on(
-                'file-open',
-                (file) => {
-                    this.trackActiveFile(file);
-                    if (this.store.autoReveal)
-                        this.store.reveal(file?.path ?? '');
-                },
-            ),
+            this.app.workspace.on('file-open', (file) => {
+                this.trackActiveFile(file);
+                if (this.store.autoReveal) this.store.reveal(file?.path ?? '');
+            }),
         );
     }
 
@@ -353,11 +350,8 @@ export class NoteTreeView extends ItemView {
         this.toolbarDestroy = null;
         this.searchStatus = null;
         this.remountTrees = null;
-        await this.treeRemount;
-        await Promise.all(
-            this.components.map((component) => unmount(component)),
-        );
-        this.components = [];
+        this.reactRoot?.unmount();
+        this.reactRoot = null;
         this.mountedGroupIds = [];
     }
 
@@ -380,8 +374,7 @@ export class NoteTreeView extends ItemView {
         this.activeFile = file;
         this.activeParentPaths = file ? this.parentPaths(file) : [];
         this.activeParentSnapshotReady =
-            file !== null &&
-            this.app.metadataCache.getFileCache(file) !== null;
+            file !== null && this.app.metadataCache.getFileCache(file) !== null;
     }
 
     private parentPaths(file: TFile): string[] {
@@ -401,7 +394,9 @@ export class NoteTreeView extends ItemView {
                             file.path,
                         ),
                     )
-                    .filter((parent): parent is TFile => parent instanceof TFile)
+                    .filter(
+                        (parent): parent is TFile => parent instanceof TFile,
+                    )
                     .map((parent) => parent.path),
             ),
         ].sort();
@@ -596,10 +591,7 @@ export class NoteTreeView extends ItemView {
             }
         };
         await Promise.all(
-            Array.from(
-                { length: Math.min(6, files.length) },
-                () => worker(),
-            ),
+            Array.from({ length: Math.min(6, files.length) }, () => worker()),
         );
         if (requestId !== this.searchRequestId) return;
 

@@ -1,5 +1,4 @@
 {
-    "plugins": ["prettier-plugin-svelte"],
     "useTabs": false,
     "singleQuote": true,
     "trailingComma": "all"

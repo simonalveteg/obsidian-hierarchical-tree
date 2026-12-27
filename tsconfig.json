@@ -14,7 +14,8 @@
         "verbatimModuleSyntax": true,
         "forceConsistentCasingInFileNames": true,
         "allowSyntheticDefaultImports": true,
+        "jsx": "react-jsx",
         "lib": ["ES2021", "DOM"]
     },
-    "include": ["**/*.ts", "**/*.svelte"]
+    "include": ["**/*.ts", "**/*.tsx"]
 }

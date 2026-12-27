@@ -1,6 +1,6 @@
 import { Notice, setIcon, type App } from 'obsidian';
 import type { TreeNode } from '../core/tree';
-import type { TreeStore } from './store.svelte';
+import type { TreeStore } from './store';
 import { addChildNote } from '../actions/createNote';
 import { noteActionNotice } from '../actions/notices';
 import { type SortControls, showSortMenu } from './menu';
@@ -44,9 +44,12 @@ export function createTreeToolbar(
 
     createButton(toolbar, 'New note', 'square-pen', () => {
         void addChildNote(app).then((file) =>
-            app.workspace.getLeaf(false).openFile(file).then(() => {
-                new Notice(noteActionNotice('Created', [file.path]));
-            }),
+            app.workspace
+                .getLeaf(false)
+                .openFile(file)
+                .then(() => {
+                    new Notice(noteActionNotice('Created', [file.path]));
+                }),
         );
     });
     const sortButton = createButton(
@@ -74,11 +77,8 @@ export function createTreeToolbar(
         else expandAll(store.roots, store.expanded);
         new Notice(collapsing ? 'Tree collapsed' : 'Tree expanded');
     });
-    const searchButton = createButton(
-        toolbar,
-        'Search notes',
-        'search',
-        () => setSearchOpen(!searchOpen),
+    const searchButton = createButton(toolbar, 'Search notes', 'search', () =>
+        setSearchOpen(!searchOpen),
     );
     searchButton.classList.add('note-tree-search-toggle');
 
@@ -129,22 +129,20 @@ export function createTreeToolbar(
     });
     clearButton.hidden = false;
 
-    const destroy = $effect.root(() => {
-        $effect(() => {
-            const anyExpanded = store.expanded.size > 0;
-            collapseButton.setAttribute(
-                'aria-label',
-                anyExpanded ? 'Collapse all' : 'Expand all',
-            );
-            setIcon(
-                collapseButton,
-                anyExpanded ? 'chevrons-down-up' : 'chevrons-up-down',
-            );
-        });
-        $effect(() => {
-            revealButton.setAttribute('aria-pressed', String(store.autoReveal));
-        });
-    });
+    const update = () => {
+        const anyExpanded = store.expanded.size > 0;
+        collapseButton.setAttribute(
+            'aria-label',
+            anyExpanded ? 'Collapse all' : 'Expand all',
+        );
+        setIcon(
+            collapseButton,
+            anyExpanded ? 'chevrons-down-up' : 'chevrons-up-down',
+        );
+        revealButton.setAttribute('aria-pressed', String(store.autoReveal));
+    };
+    const destroy = store.subscribe(update);
+    update();
 
     return { toolbar, searchRow, destroy };
 }

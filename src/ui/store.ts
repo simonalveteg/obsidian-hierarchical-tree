@@ -1,23 +1,87 @@
 import type { TFile } from 'obsidian';
 import type { NoteRef } from '../core/notes';
 import type { TreeNode } from '../core/tree';
-import { SvelteSet } from 'svelte/reactivity';
+
+class ObservableSet<T> extends Set<T> {
+    constructor(private readonly changed: () => void) {
+        super();
+    }
+
+    override add(value: T): this {
+        if (!this.has(value)) {
+            super.add(value);
+            this.changed();
+        }
+        return this;
+    }
+
+    override delete(value: T): boolean {
+        const deleted = super.delete(value);
+        if (deleted) this.changed();
+        return deleted;
+    }
+
+    override clear(): void {
+        if (this.size) {
+            super.clear();
+            this.changed();
+        }
+    }
+}
 
 export class TreeStore {
-    autoReveal = $state(true);
-    roots = $state.raw<TreeNode[]>([]);
-    searchResults = $state.raw<Map<string, { node: TreeNode; parent: TFile | null }[]> | null>(null);
-    selectedPath = $state<string | null>(null);
-    selectedKey = $state<string | null>(null);
-    selectedNotes = $state.raw<{ key: string; note: NoteRef }[]>([]);
+    autoReveal = true;
+    roots: TreeNode[] = [];
+    searchResults: Map<
+        string,
+        { node: TreeNode; parent: TFile | null }[]
+    > | null = null;
+    selectedPath: string | null = null;
+    selectedKey: string | null = null;
+    selectedNotes: { key: string; note: NoteRef }[] = [];
     private selectionAnchorKey: string | null = null;
     private selectionGroupId: string | null = null;
-    focusedKey = $state<string | null>(null);
-    expanded = new SvelteSet<string>();
-    dragging = $state.raw<{
+    focusedKey: string | null = null;
+    expanded = new ObservableSet<string>(() => this.notify());
+    dragging: {
         notes: NoteRef[];
         primary: NoteRef;
-    } | null>(null);
+    } | null = null;
+    private listeners = new Set<() => void>();
+    private revision = 0;
+
+    constructor() {
+        return new Proxy(this, {
+            set: (target, property, value) => {
+                const changed = Reflect.get(target, property) !== value;
+                const result = Reflect.set(target, property, value);
+                if (
+                    changed &&
+                    typeof property === 'string' &&
+                    ![
+                        'revision',
+                        'selectionAnchorKey',
+                        'selectionGroupId',
+                    ].includes(property)
+                ) {
+                    target.notify();
+                }
+                return result;
+            },
+        });
+    }
+
+    subscribe = (listener: () => void): (() => void) => {
+        this.listeners.add(listener);
+        return () => this.listeners.delete(listener);
+    };
+
+    getSnapshot = (): number => this.revision;
+
+    private notify(): void {
+        this.revision++;
+        for (const listener of this.listeners) listener();
+    }
 
     selectNote(key: string, note: NoteRef): void {
         this.selectedPath = note.file.path;
@@ -32,10 +96,12 @@ export class TreeStore {
         if (searchResults) {
             const visibleNotes = searchResults.flatMap(({ node, parent }) =>
                 node.kind === 'file'
-                    ? [{
-                          key: node.key,
-                          note: { file: node.file, parent, groupId },
-                      }]
+                    ? [
+                          {
+                              key: node.key,
+                              note: { file: node.file, parent, groupId },
+                          },
+                      ]
                     : [],
             );
             this.selectVisibleRange(targetKey, groupId, visibleNotes);
@@ -82,8 +148,10 @@ export class TreeStore {
                       (entry) => entry.key === this.selectionAnchorKey,
                   )
                 : -1;
-        const start = anchorIndex < 0 ? targetIndex : Math.min(anchorIndex, targetIndex);
-        const end = anchorIndex < 0 ? targetIndex : Math.max(anchorIndex, targetIndex);
+        const start =
+            anchorIndex < 0 ? targetIndex : Math.min(anchorIndex, targetIndex);
+        const end =
+            anchorIndex < 0 ? targetIndex : Math.max(anchorIndex, targetIndex);
 
         this.selectedNotes = visibleNotes.slice(start, end + 1);
         this.selectedPath = visibleNotes[targetIndex]!.note.file.path;
@@ -126,9 +194,7 @@ export class TreeStore {
                 match.node.kind === 'file' &&
                 match.node.file.path === path,
         );
-        const focusedMatches = focusedRoot
-            ? findMatches(focusedRoot, [])
-            : [];
+        const focusedMatches = focusedRoot ? findMatches(focusedRoot, []) : [];
         const match = focusedMatch ?? focusedMatches[0] ?? matches[0];
         if (match) {
             this.selectedKey = match.node.key;

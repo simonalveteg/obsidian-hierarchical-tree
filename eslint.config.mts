@@ -18,11 +18,14 @@ export default defineConfig(
         languageOptions: {
             globals: {
                 ...globals.browser,
-                $state: 'readonly',
             },
             parserOptions: {
                 projectService: {
-                    allowDefaultProject: ['eslint.config.mts', 'manifest.json'],
+                    allowDefaultProject: [
+                        'eslint.config.mts',
+                        'manifest.json',
+                        'tests/*.cjs',
+                    ],
                 },
                 tsconfigRootDir: import.meta.dirname,
                 extraFileExtensions: ['.json'],
@@ -30,4 +33,14 @@ export default defineConfig(
         },
     },
     ...obsidianmd.configs.recommended,
+    {
+        files: ['tests/*.cjs'],
+        languageOptions: { globals: { ...globals.node } },
+        rules: {
+            '@typescript-eslint/no-require-imports': 'off',
+            'obsidianmd/no-nodejs-modules': 'off',
+            'obsidianmd/no-global-this': 'off',
+            'obsidianmd/rule-custom-message': 'off',
+        },
+    },
 );
