@@ -15,6 +15,7 @@ import {
     type ParentIndex,
 } from '../core/notes';
 import { buildRoots, collectFiles, type TreeNode } from '../core/tree';
+import { folderMovePreview } from '../core/folderMovePreview';
 import { isNoteHidden } from '../core/exclusions';
 import { canDrop, topLevelNotes, tryDrop } from '../actions/reparent';
 import { ActionSource, type Env } from '../actions/selection';
@@ -189,8 +190,8 @@ export class NoteTreeView extends ItemView {
                                 ? targetSortMenuItems(target, this.sortControls)
                                 : [];
                         },
-                        confirm: (title, message) =>
-                            confirmModal(this.app, title, message),
+                        confirm: (title, message, preview) =>
+                            confirmModal(this.app, title, message, undefined, undefined, preview),
                         copyPath: (file, absolute) =>
                             copyNotePath(
                                 file,
@@ -207,6 +208,22 @@ export class NoteTreeView extends ItemView {
                             void this.app.workspace
                                 .getLeaf(false)
                                 .openFile(file);
+                        },
+                        onReparented: (notes, target) => {
+                            if (
+                                node.kind !== 'file' ||
+                                !notes.some((note) => note.file === node.file)
+                            ) return;
+                            if (
+                                this.store.selectedKey !== node.key &&
+                                this.store.selectedPath !== node.file.path
+                            ) return;
+                            this.store.selectReparentedNote(
+                                node.file,
+                                target,
+                                groupId,
+                                node.key,
+                            );
                         },
                         manageIcon: (files, adjustSelection) =>
                             new IconModal(
@@ -256,6 +273,9 @@ export class NoteTreeView extends ItemView {
                         this.app,
                         'Move notes to parent folder?',
                         'Also move the selected note files into the same folder as their new parent?',
+                        undefined,
+                        undefined,
+                        folderMovePreview(moveCandidates.map((candidate) => candidate.file), target),
                     ));
                 return tryDrop(
                     this.app,

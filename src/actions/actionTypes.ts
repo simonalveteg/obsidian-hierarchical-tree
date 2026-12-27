@@ -1,5 +1,6 @@
 import type { App, TFile } from 'obsidian';
 import type { NoteRef, ParentIndex } from '../core/notes';
+import type { FolderMovePreview } from '../core/folderMovePreview';
 
 export enum MenuAction {
     CreateNote = 'create-note',
@@ -38,12 +39,13 @@ export type Selection =
     | { kind: UiTarget.Notes; notes: NoteRef[] };
 
 export type UiEnv = {
-    confirm?(title: string, message: string): Promise<boolean>;
+    confirm?(title: string, message: string, folderPreview?: FolderMovePreview): Promise<boolean>;
     copyPath?(file: TFile, absolute: boolean): Promise<void>;
     sortMenuItems?(groupId: string): ActionMenuItem[];
     pickFiles(options?: { multi?: boolean }): Promise<TFile[]>;
     notice(message: string): void;
     openFile(file: TFile): void;
+    onReparented?(notes: NoteRef[], target: TFile): void;
     manageIcon(files: TFile[], adjustSelection?: () => void): void;
     showSortMenu(groupId: string): void;
     openGroupSettings?(groupId: string): void;

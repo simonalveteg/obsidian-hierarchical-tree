@@ -41,6 +41,7 @@ export class TreeStore {
     selectedNotes: { key: string; note: NoteRef }[] = [];
     private selectionAnchorKey: string | null = null;
     private selectionGroupId: string | null = null;
+    private pendingMovedSelection: { key: string; path: string } | null = null;
     focusedKey: string | null = null;
     expanded = new ObservableSet<string>(() => this.notify());
     dragging: {
@@ -84,6 +85,7 @@ export class TreeStore {
     }
 
     selectNote(key: string, note: NoteRef): void {
+        this.pendingMovedSelection = null;
         this.selectedPath = note.file.path;
         this.selectedKey = key;
         this.selectedNotes = [{ key, note }];
@@ -91,7 +93,53 @@ export class TreeStore {
         this.selectionGroupId = note.groupId;
     }
 
+    selectMovedNote(key: string, note: NoteRef): void {
+        this.selectNote(key, note);
+        this.pendingMovedSelection = { key, path: note.file.path };
+    }
+
+    selectReparentedNote(
+        file: TFile,
+        parent: TFile,
+        groupId: string,
+        sourceKey: string,
+    ): void {
+        const root = this.roots.find(
+            (candidate) => candidate.key === `group:${groupId}`,
+        );
+        if (!root) return;
+        const matches: TreeNode[] = [];
+        const visit = (candidate: TreeNode) => {
+            if (
+                candidate.kind === 'file' &&
+                candidate.file.path === parent.path
+            )
+                matches.push(candidate);
+            for (const child of candidate.children) visit(child);
+        };
+        visit(root);
+        const commonPrefix = (key: string) => {
+            let index = 0;
+            while (index < key.length && key[index] === sourceKey[index])
+                index++;
+            return index;
+        };
+        matches.sort(
+            (left, right) => commonPrefix(right.key) - commonPrefix(left.key),
+        );
+        const destination = matches[0];
+        if (!destination) return;
+        this.expanded.add(destination.key);
+        this.selectMovedNote(`${destination.key}/${file.path}`, {
+            file,
+            parent,
+            groupId,
+        });
+        this.reveal(file.path);
+    }
+
     selectRange(targetKey: string, groupId: string): void {
+        this.pendingMovedSelection = null;
         const searchResults = this.searchResults?.get(groupId);
         if (searchResults) {
             const visibleNotes = searchResults.flatMap(({ node, parent }) =>
@@ -164,6 +212,10 @@ export class TreeStore {
     }
 
     reveal(path: string): void {
+        const previousKey =
+            this.selectedPath === path ? this.selectedKey : null;
+        if (this.pendingMovedSelection?.path !== path)
+            this.pendingMovedSelection = null;
         this.selectedPath = path || null;
         this.selectedKey = null;
         this.selectedNotes = [];
@@ -188,6 +240,20 @@ export class TreeStore {
             return matches;
         }
         const matches = this.roots.flatMap((root) => findMatches(root, []));
+        const pending = this.pendingMovedSelection;
+        const pendingMatch =
+            pending && matches.find((match) => match.node.key === pending.key);
+        if (pending && !pendingMatch) {
+            this.selectedKey = pending.key;
+            return;
+        }
+        if (pendingMatch) {
+            this.pendingMovedSelection = null;
+            this.focusedKey = pendingMatch.node.key;
+        }
+        const previousMatch = matches.find(
+            (match) => match.node.key === previousKey,
+        );
         const focusedMatch = matches.find(
             (match) =>
                 match.node.key === this.focusedKey &&
@@ -195,7 +261,12 @@ export class TreeStore {
                 match.node.file.path === path,
         );
         const focusedMatches = focusedRoot ? findMatches(focusedRoot, []) : [];
-        const match = focusedMatch ?? focusedMatches[0] ?? matches[0];
+        const match =
+            pendingMatch ||
+            previousMatch ||
+            focusedMatch ||
+            focusedMatches[0] ||
+            matches[0];
         if (match) {
             this.selectedKey = match.node.key;
             const root = this.roots.find(

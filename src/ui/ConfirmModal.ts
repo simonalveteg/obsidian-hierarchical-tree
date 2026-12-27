@@ -1,4 +1,7 @@
 import { App, ButtonComponent, Modal, setIcon } from 'obsidian';
+import type { FolderMovePreview } from '../core/folderMovePreview';
+
+type FolderPreview = { from: string; to: string } | FolderMovePreview;
 
 class ConfirmModal extends Modal {
     private settled = false;
@@ -10,7 +13,7 @@ class ConfirmModal extends Modal {
         private readonly resolveResult: (confirmed: boolean) => void,
         private readonly cancelText: string,
         private readonly confirmText: string,
-        private readonly folderPreview?: { from: string; to: string },
+        private readonly folderPreview?: FolderPreview,
     ) {
         super(app);
     }
@@ -19,22 +22,52 @@ class ConfirmModal extends Modal {
         this.setTitle(this.title);
         this.contentEl.createEl('p', { text: this.message });
         if (this.folderPreview) {
-            const preview = this.contentEl.createDiv({
-                cls: 'note-tree-folder-move-preview',
-                attr: {
-                    role: 'group',
-                    'aria-label': `Move from ${this.folderPreview.from} to ${this.folderPreview.to}`,
-                },
-            });
-            this.createFolderLabel(preview, this.folderPreview.from);
-            preview.createSpan({
-                cls: 'note-tree-folder-move-arrow',
-                text: '→',
-                attr: { 'aria-hidden': 'true' },
-            });
-            this.createFolderLabel(preview, this.folderPreview.to);
+            if (
+                'files' in this.folderPreview &&
+                this.folderPreview.files.length > 1
+            ) {
+                const list = this.contentEl.createDiv({
+                    cls: 'note-tree-folder-move-files',
+                });
+                for (const file of this.folderPreview.files) {
+                    const row = list.createDiv({
+                        cls: 'note-tree-folder-move-file',
+                    });
+                    row.createDiv({
+                        cls: 'note-tree-folder-move-file-name',
+                        text: file.path,
+                    });
+                    row.createDiv({ text: `Current folder: ${file.from}` });
+                }
+                const destination = this.contentEl.createDiv({
+                    cls: 'note-tree-folder-move-destination',
+                });
+                destination.createDiv({ text: 'Destination folder' });
+                this.createFolderLabel(destination, this.folderPreview.to);
+            } else {
+                const from =
+                    'files' in this.folderPreview
+                        ? (this.folderPreview.files[0]?.from ?? '')
+                        : this.folderPreview.from;
+                const preview = this.contentEl.createDiv({
+                    cls: 'note-tree-folder-move-preview',
+                    attr: {
+                        role: 'group',
+                        'aria-label': `Move from ${from} to ${this.folderPreview.to}`,
+                    },
+                });
+                this.createFolderLabel(preview, from);
+                preview.createSpan({
+                    cls: 'note-tree-folder-move-arrow',
+                    text: '→',
+                    attr: { 'aria-hidden': 'true' },
+                });
+                this.createFolderLabel(preview, this.folderPreview.to);
+            }
         }
-        const footer = this.contentEl.createDiv({ cls: 'modal-button-container' });
+        const footer = this.contentEl.createDiv({
+            cls: 'modal-button-container',
+        });
         new ButtonComponent(footer)
             .setButtonText(this.cancelText)
             .onClick(() => this.finish(false));
@@ -81,7 +114,7 @@ export function confirmModal(
     message: string,
     cancelText = 'Just change parent',
     confirmText = 'Change parent and move',
-    folderPreview?: { from: string; to: string },
+    folderPreview?: FolderPreview,
 ): Promise<boolean> {
     return new Promise((resolve) =>
         new ConfirmModal(

@@ -3,6 +3,7 @@ import type { NoteRef, ParentIndex } from '../core/notes';
 import { isDescendant } from '../core/notes';
 import { resolveLink, linkToFile } from '../core/links';
 import { noteActionNotice } from './notices';
+import { folderMovePreview } from '../core/folderMovePreview';
 import {
     UiSection,
     UiTarget,
@@ -46,6 +47,7 @@ export const reparentNotesAction: ActionDef = {
             (await env.ui.confirm?.(
                 'Move notes to parent folder?',
                 'Also move the selected note files into the same folder as their new parent?',
+                folderMovePreview(candidates.map((candidate) => candidate.file), target),
             ));
 
         const movedNotes =
@@ -63,13 +65,15 @@ export const reparentNotesAction: ActionDef = {
                 env.parentKey,
                 shouldMoveFiles,
             )
-        )
+        ) {
+            env.ui.onReparented?.(movedNotes, target);
             env.ui.notice(
                 `${noteActionNotice(
                     'Parent changed',
                     movedNotes.map((note) => note.file.path),
                 )} to ${target.path}`,
             );
+            }
     },
 };
 

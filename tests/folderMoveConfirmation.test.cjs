@@ -1,0 +1,206 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const esbuild = require('esbuild');
+const { JSDOM } = require('jsdom');
+
+const dom = new JSDOM('<!doctype html><html><body></body></html>');
+const document = dom.window.document;
+const prototype = dom.window.HTMLElement.prototype;
+prototype.createEl = function (tag, options = {}) {
+    const element = document.createElement(tag);
+    if (options.cls) element.className = options.cls;
+    if (options.text) element.textContent = options.text;
+    for (const [key, value] of Object.entries(options.attr ?? {}))
+        element.setAttribute(key, value);
+    this.appendChild(element);
+    return element;
+};
+prototype.createDiv = function (options) {
+    return this.createEl('div', options);
+};
+prototype.createSpan = function (options) {
+    return this.createEl('span', options);
+};
+prototype.empty = function () {
+    this.replaceChildren();
+};
+
+let activeContent;
+let closeActiveModal;
+class Modal {
+    constructor() {
+        this.contentEl = document.createElement('div');
+    }
+    setTitle(title) {
+        this.title = title;
+    }
+    open() {
+        activeContent = this.contentEl;
+        closeActiveModal = () => this.close();
+        this.onOpen();
+    }
+    close() {
+        this.onClose();
+    }
+}
+class ButtonComponent {
+    constructor(parent) {
+        this.button = parent.createEl('button');
+    }
+    setButtonText(text) {
+        this.button.textContent = text;
+        return this;
+    }
+    onClick(handler) {
+        this.button.addEventListener('click', handler);
+        return this;
+    }
+    setCta() {
+        return this;
+    }
+}
+const obsidian = { Modal, ButtonComponent, setIcon() {}, Notice: class {} };
+const bundled = esbuild.buildSync({
+    stdin: {
+        contents:
+            "export { confirmModal } from './src/ui/ConfirmModal'; export { reparentNotesAction } from './src/actions/reparent'; export { UiTarget } from './src/actions/actionTypes';",
+        resolveDir: process.cwd(),
+        loader: 'ts',
+    },
+    bundle: true,
+    write: false,
+    platform: 'node',
+    format: 'cjs',
+    external: ['obsidian'],
+});
+const compiled = { exports: {} };
+const mockRequire = (name) => (name === 'obsidian' ? obsidian : require(name));
+new Function('require', 'module', 'exports', bundled.outputFiles[0].text)(
+    mockRequire,
+    compiled,
+    compiled.exports,
+);
+const { confirmModal, reparentNotesAction, UiTarget } = compiled.exports;
+
+test('shows source and destination and preserves cancellation', async () => {
+    const result = confirmModal(
+        {},
+        'Move?',
+        'Move note?',
+        undefined,
+        undefined,
+        {
+            files: [{ path: 'One/note.md', from: 'One' }],
+            to: 'Two',
+        },
+    );
+    const preview = activeContent.querySelector('[role="group"]');
+    assert.equal(preview.getAttribute('aria-label'), 'Move from One to Two');
+    assert.match(preview.textContent, /One.*Two/);
+    activeContent.querySelector('button').click();
+    assert.equal(await result, false);
+});
+
+test('shows every moving note and its source folder for multi-note moves', async () => {
+    const result = confirmModal(
+        {},
+        'Move?',
+        'Move notes?',
+        undefined,
+        undefined,
+        {
+            files: [
+                { path: 'One/a.md', from: 'One' },
+                { path: 'b.md', from: 'Vault root' },
+            ],
+            to: 'Target',
+        },
+    );
+    const rows = [
+        ...activeContent.querySelectorAll('.note-tree-folder-move-file'),
+    ];
+    assert.deepEqual(
+        rows.map((row) => row.textContent),
+        ['One/a.mdCurrent folder: One', 'b.mdCurrent folder: Vault root'],
+    );
+    assert.match(
+        activeContent.querySelector('.note-tree-folder-move-destination')
+            .textContent,
+        /Destination folder.*Target/,
+    );
+    closeActiveModal();
+    assert.equal(await result, false);
+});
+
+test('change-parent action passes only notes outside the destination to confirmation', async () => {
+    const target = { path: 'Target/parent.md', parent: { path: 'Target' } };
+    const note = (path, folder) => ({
+        file: { path, parent: { path: folder } },
+        parent: null,
+        groupId: 'test',
+    });
+    const notes = [
+        note('One/a.md', 'One'),
+        note('Target/b.md', 'Target'),
+        note('Two/c.md', 'Two'),
+    ];
+    let preview;
+    let renames = 0;
+    const env = {
+        parentIndex: new Map(),
+        parentKey: 'up',
+        app: {
+            metadataCache: { fileToLinktext: (file) => file.path },
+            fileManager: {
+                renameFile: async () => {
+                    renames++;
+                },
+                processFrontMatter: async () => {},
+            },
+        },
+        ui: {
+            pickFiles: async () => [target],
+            confirm: async (title, message, value) => {
+                preview = value;
+                return false;
+            },
+            notice: () => {},
+        },
+    };
+    await reparentNotesAction.run({ kind: UiTarget.Notes, notes }, env);
+    assert.deepEqual(preview, {
+        files: [
+            { path: 'One/a.md', from: 'One' },
+            { path: 'Two/c.md', from: 'Two' },
+        ],
+        to: 'Target',
+    });
+    assert.equal(renames, 0);
+});
+
+test('change-parent action reports a successful reparent to the view', async () => {
+    const target = { path: 'Target/parent.md', parent: { path: 'Target' } };
+    const note = {
+        file: { path: 'Target/note.md', parent: { path: 'Target' } },
+        parent: null,
+        groupId: 'test',
+    };
+    let result;
+    const env = {
+        parentIndex: new Map(),
+        parentKey: 'up',
+        app: {
+            metadataCache: { fileToLinktext: (file) => file.path },
+            fileManager: { processFrontMatter: async () => {} },
+        },
+        ui: {
+            pickFiles: async () => [target],
+            onReparented: (notes, destination) => {
+                result = { notes, destination };
+            },
+            notice: () => {},
+        },
+    };
+    await reparentNotesAction.run({ kind: UiTarget.Note, note }, env);
+    assert.deepEqual(result, { notes: [note], destination: target });
+});

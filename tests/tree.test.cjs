@@ -60,6 +60,258 @@ function file(name, children = []) {
     };
 }
 
+test('dragging a duplicated note anchors shift selection at its destination', async () => {
+    const note = { path: 'Note.md', basename: 'Note' };
+    const makeNote = (key) => ({
+        kind: 'file',
+        key,
+        file: note,
+        children: [],
+        icon: null,
+    });
+    const old = makeNote('group:test/Old.md/Note.md');
+    const duplicate = makeNote('group:test/First.md/Note.md');
+    const moved = makeNote('group:test/Target.md/Note.md');
+    const sibling = file('Sibling');
+    sibling.key = 'group:test/Target.md/Sibling.md';
+    const first = {
+        ...file('First'),
+        key: 'group:test/First.md',
+        children: [duplicate],
+    };
+    const oldParent = {
+        ...file('Old'),
+        key: 'group:test/Old.md',
+        children: [old],
+    };
+    const target = {
+        ...file('Target'),
+        key: 'group:test/Target.md',
+        children: [sibling],
+    };
+    const group = {
+        kind: 'group',
+        key: 'group:test',
+        group: { id: 'test', label: 'Test' },
+        children: [first, oldParent, target],
+        icon: null,
+    };
+    const store = new TreeStore();
+    store.roots = [group];
+    for (const key of [group.key, first.key, oldParent.key, target.key])
+        store.expanded.add(key);
+    const actions = {
+        onOpen: (opened) => store.reveal(opened.path),
+        onContextMenu: () => {},
+        prepareDrag: (notes) => notes,
+        canDrop: () => true,
+        tryDrop: async () => true,
+    };
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () =>
+        root.render(
+            React.createElement(Tree, { store, groupId: 'test', actions }),
+        ),
+    );
+    const row = (key) => container.querySelector(`[data-key="${key}"]`);
+    const drag = (element, type) => {
+        const event = new window.MouseEvent(type, {
+            bubbles: true,
+            cancelable: true,
+        });
+        Object.defineProperty(event, 'dataTransfer', {
+            value: { setData() {}, effectAllowed: '' },
+        });
+        element.dispatchEvent(event);
+    };
+    await act(async () =>
+        row(old.key).dispatchEvent(
+            new window.MouseEvent('click', { bubbles: true }),
+        ),
+    );
+    await act(async () =>
+        drag(row(old.key).querySelector('.note-tree-row'), 'dragstart'),
+    );
+    await act(async () => drag(row(target.key), 'drop'));
+    await act(async () => {
+        store.roots = [
+            {
+                ...group,
+                children: [
+                    first,
+                    { ...oldParent, children: [] },
+                    { ...target, children: [moved, sibling] },
+                ],
+            },
+        ];
+        store.reveal(note.path);
+    });
+    assert.equal(store.selectedKey, moved.key);
+    assert.equal(row(moved.key).getAttribute('aria-selected'), 'true');
+    assert.equal(row(duplicate.key).getAttribute('aria-selected'), 'false');
+    await act(async () =>
+        row(sibling.key).dispatchEvent(
+            new window.MouseEvent('click', { bubbles: true, shiftKey: true }),
+        ),
+    );
+    assert.deepEqual(
+        store.selectedNotes.map((entry) => entry.key),
+        [moved.key, sibling.key],
+    );
+    await act(async () => root.unmount());
+    container.remove();
+});
+
+test('reveal preserves a selected duplicate and clears pending moves on navigation', () => {
+    const note = { path: 'Note.md', basename: 'Note' };
+    const first = {
+        kind: 'file',
+        key: 'group:test/first/Note.md',
+        file: note,
+        children: [],
+        icon: null,
+    };
+    const second = { ...first, key: 'group:test/second/Note.md' };
+    const other = file('Other');
+    const group = {
+        kind: 'group',
+        key: 'group:test',
+        group: { id: 'test', label: 'Test' },
+        children: [first, second, other],
+        icon: null,
+    };
+    const store = new TreeStore();
+    store.roots = [group];
+    store.selectNote(second.key, { file: note, parent: null, groupId: 'test' });
+    store.focusedKey = first.key;
+    store.reveal(note.path);
+    assert.equal(store.selectedKey, second.key);
+    store.selectMovedNote('group:test/missing/Note.md', {
+        file: note,
+        parent: null,
+        groupId: 'test',
+    });
+    store.reveal(note.path);
+    assert.equal(store.selectedKey, 'group:test/missing/Note.md');
+    store.reveal(other.file.path);
+    assert.equal(store.selectedKey, other.key);
+    store.reveal(note.path);
+    assert.notEqual(store.selectedKey, 'group:test/missing/Note.md');
+});
+
+test('menu reparenting chooses the closest destination occurrence in the source group', () => {
+    const note = { path: 'Note.md', basename: 'Note' };
+    const parent = { path: 'Parent.md', basename: 'Parent' };
+    const occurrence = (key, file, children = []) => ({
+        kind: 'file',
+        key,
+        file,
+        children,
+        icon: null,
+    });
+    const firstParent = occurrence('group:test/first/Parent.md', parent);
+    const secondParent = occurrence('group:test/second/Parent.md', parent);
+    const old = occurrence('group:test/second/Old.md/Note.md', note);
+    const first = occurrence(
+        'group:test/first',
+        { path: 'first', basename: 'first' },
+        [firstParent],
+    );
+    const second = occurrence(
+        'group:test/second',
+        { path: 'second', basename: 'second' },
+        [old, secondParent],
+    );
+    const store = new TreeStore();
+    store.roots = [
+        {
+            kind: 'group',
+            key: 'group:test',
+            group: { id: 'test', label: 'Test' },
+            children: [first, second],
+            icon: null,
+        },
+    ];
+    store.selectNote(old.key, { file: note, parent: null, groupId: 'test' });
+    store.selectReparentedNote(note, parent, 'test', old.key);
+    const expected = `${secondParent.key}/${note.path}`;
+    assert.equal(store.selectedKey, expected);
+    assert.ok(store.expanded.has(secondParent.key));
+    const moved = occurrence(expected, note);
+    store.roots = [
+        {
+            ...store.roots[0],
+            children: [
+                first,
+                {
+                    ...second,
+                    children: [{ ...secondParent, children: [moved] }],
+                },
+            ],
+        },
+    ];
+    store.reveal(note.path);
+    assert.equal(store.selectedKey, expected);
+    assert.equal(store.focusedKey, expected);
+});
+
+test('a failed reparent leaves the selected occurrence unchanged', async () => {
+    const source = file('Source');
+    const target = file('Target');
+    const group = {
+        kind: 'group',
+        key: 'group:test',
+        group: { id: 'test', label: 'Test' },
+        children: [source, target],
+        icon: null,
+    };
+    const store = new TreeStore();
+    store.roots = [group];
+    store.expanded.add(group.key);
+    const actions = {
+        onOpen: () => {},
+        onContextMenu: () => {},
+        prepareDrag: (notes) => notes,
+        canDrop: () => true,
+        tryDrop: async () => false,
+    };
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () =>
+        root.render(
+            React.createElement(Tree, { store, groupId: 'test', actions }),
+        ),
+    );
+    const row = (key) => container.querySelector(`[data-key="${key}"]`);
+    await act(async () =>
+        row(source.key).dispatchEvent(
+            new window.MouseEvent('click', { bubbles: true }),
+        ),
+    );
+    const event = (type) => {
+        const result = new window.MouseEvent(type, {
+            bubbles: true,
+            cancelable: true,
+        });
+        Object.defineProperty(result, 'dataTransfer', {
+            value: { setData() {}, effectAllowed: '' },
+        });
+        return result;
+    };
+    await act(async () =>
+        row(source.key)
+            .querySelector('.note-tree-row')
+            .dispatchEvent(event('dragstart')),
+    );
+    await act(async () => row(target.key).dispatchEvent(event('drop')));
+    assert.equal(store.selectedKey, source.key);
+    await act(async () => root.unmount());
+    container.remove();
+});
+
 test('renders, expands, selects and searches the hierarchy', async () => {
     const first = file('First');
     const second = file('Second');

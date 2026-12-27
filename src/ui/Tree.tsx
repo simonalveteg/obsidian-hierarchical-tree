@@ -237,7 +237,9 @@ function TreeRow({
         file !== null &&
         (store.selectedNotes.some((entry) => entry.key === node.key) ||
             (store.selectedNotes.length === 0 &&
-                file.path === store.selectedPath));
+                (store.selectedKey
+                    ? node.key === store.selectedKey
+                    : file.path === store.selectedPath)));
     const level = item.getItemMeta().level;
     const toggle = () => {
         if (expanded) item.collapse();
@@ -295,6 +297,20 @@ function TreeRow({
             (await actions.tryDrop(dragging.notes, file, add))
         ) {
             store.expanded.add(node.key);
+            if (
+                dragging.notes.some(
+                    (note) => note.file.path === dragging.primary.file.path,
+                )
+            ) {
+                store.selectMovedNote(
+                    `${node.key}/${dragging.primary.file.path}`,
+                    {
+                        file: dragging.primary.file,
+                        parent: file,
+                        groupId,
+                    },
+                );
+            }
             actions.onOpen(dragging.primary.file);
         }
     };
