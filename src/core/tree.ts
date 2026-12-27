@@ -1,5 +1,5 @@
 import type { App, TFile } from 'obsidian';
-import type { ParentIndex } from './notes';
+import { findOrphanPaths, type ParentIndex } from './notes';
 import { TreeGroup, type GroupSet } from './groups';
 
 export type TreeNode =
@@ -97,7 +97,7 @@ export function buildRoots(
     groups: GroupSet,
     allFiles: TFile[] = files,
 ): TreeNode[] {
-    const { vault, orphans, custom } = groups;
+    const { vault, custom } = groups;
     const roots: TreeNode[] = [];
     const main = buildForest(
         files,
@@ -107,7 +107,10 @@ export function buildRoots(
         `group:${vault.id}`,
         icons,
     );
-    main.orphans.sort((a, b) => orphans.compare(nodeFile(a)!, nodeFile(b)!));
+    const visibleOrphanPaths = new Set(main.orphans.map((node) => nodeFile(node)!.path));
+    const allOrphanPaths = allFiles === files
+        ? visibleOrphanPaths
+        : findOrphanPaths(allFiles, parentIndex);
 
     if (main.nodes.length)
         roots.push({
@@ -117,17 +120,10 @@ export function buildRoots(
             children: main.nodes,
             icon: vault.icon,
         });
-    if (main.orphans.length)
-        roots.push({
-            kind: 'group',
-            key: `group:${orphans.id}`,
-            group: orphans,
-            children: main.orphans,
-            icon: orphans.icon,
-        });
     for (const group of custom) {
         const groupFiles = group.ignoreGlobalFilters ? allFiles : files;
-        const matchingFiles = groupFiles.filter((file) => group.filter(file, app));
+        const orphanPaths = group.ignoreGlobalFilters ? allOrphanPaths : visibleOrphanPaths;
+        const matchingFiles = groupFiles.filter((file) => group.filter(file, app, orphanPaths));
         const includedPaths = new Set(matchingFiles.map((file) => file.path));
         if (group.includeDescendants && includedPaths.size > 0) {
             const filesByPath = new Map(groupFiles.map((file) => [file.path, file]));

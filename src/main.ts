@@ -3,52 +3,14 @@ import { NoteTreeView, VIEW_TYPE_NOTE_TREE } from './ui/view';
 import {
     DEFAULT_SETTINGS,
     type CustomGroupSettings,
-    type GroupFilter,
-    type GroupFilterGroup,
     type IconRule,
     type NoteHierarchySettings,
 } from './settings';
 import { NoteHierarchySettingTab } from './ui/settings';
+import { normalizeFilterGroup } from './core/groupFilters';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function normalizeFilter(value: unknown, depth = 0): GroupFilter | null {
-    if (!isRecord(value) || depth > 16) return null;
-    if (value.type === 'group') {
-        const operator = value.operator === 'or' ? 'or' : 'and';
-        const conditions = Array.isArray(value.conditions)
-            ? value.conditions
-                  .map((condition) => normalizeFilter(condition, depth + 1))
-                  .filter((condition): condition is GroupFilter => condition !== null)
-            : [];
-        return { type: 'group', operator, conditions };
-    }
-    if (value.type === 'folder' && typeof value.path === 'string')
-        return { type: 'folder', path: value.path };
-    if (value.type === 'tag' && typeof value.tag === 'string')
-        return { type: 'tag', tag: value.tag };
-    if (value.type === 'property' && typeof value.key === 'string') {
-        const operators = ['exists', 'missing', 'equals', 'not-equals', 'contains'] as const;
-        const operator = operators.includes(value.operator as (typeof operators)[number])
-            ? (value.operator as (typeof operators)[number])
-            : 'exists';
-        return {
-            type: 'property',
-            key: value.key,
-            operator,
-            ...(operator !== 'exists' && operator !== 'missing'
-                ? { value: typeof value.value === 'string' ? value.value : '' }
-                : {}),
-        };
-    }
-    return null;
-}
-
-function normalizeFilterGroup(value: unknown): GroupFilterGroup | null {
-    const filter = normalizeFilter(value);
-    return filter?.type === 'group' ? filter : null;
 }
 
 function normalizeCustomGroups(value: unknown): CustomGroupSettings[] {
@@ -105,6 +67,36 @@ export default class NoteHierarchy extends Plugin {
     async onload() {
         const saved =
             (await this.loadData()) as Partial<NoteHierarchySettings> | null;
+        const isLegacy = saved?.groupSchemaVersion !== 1;
+        const customGroups = normalizeCustomGroups(
+            saved?.customGroups ??
+                (isLegacy ? DEFAULT_SETTINGS.customGroups.slice(1) : DEFAULT_SETTINGS.customGroups),
+        );
+        if (isLegacy) {
+            const builtin: unknown = saved?.builtinGroups;
+            const legacy = isRecord(builtin) && isRecord(builtin.orphans) ? builtin.orphans : {};
+            const filter = normalizeFilterGroup(legacy.filter);
+            let id = 'orphans';
+            let suffix = 1;
+            while (customGroups.some((group) => group.id === id)) id = `orphans-${suffix++}`;
+            customGroups.unshift({
+                id,
+                label: 'Orphans',
+                icon: 'circle-dot-dashed',
+                enabled: true,
+                filter: {
+                    type: 'group',
+                    operator: 'and',
+                    conditions: [
+                        { type: 'orphan' },
+                        ...(filter ? [filter] : []),
+                    ],
+                },
+                ...(typeof legacy.sort === 'string'
+                    ? { sort: legacy.sort as CustomGroupSettings['sort'] }
+                    : {}),
+            });
+        }
         this.settings = {
             ...DEFAULT_SETTINGS,
             ...saved,
@@ -133,14 +125,12 @@ export default class NoteHierarchy extends Plugin {
                     ...DEFAULT_SETTINGS.builtinGroups.vault,
                     ...saved?.builtinGroups?.vault,
                 },
-                orphans: {
-                    ...DEFAULT_SETTINGS.builtinGroups.orphans,
-                    ...saved?.builtinGroups?.orphans,
-                },
             },
-            customGroups: normalizeCustomGroups(saved?.customGroups),
+            groupSchemaVersion: 1,
+            customGroups,
             iconRules: normalizeIconRules(saved?.iconRules),
         };
+        if (saved && isLegacy) await this.saveData(this.settings);
 
         const settingsTab = new NoteHierarchySettingTab(
             this.app,

@@ -11,6 +11,7 @@ import { createElement, Fragment } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import {
     buildParentIndex,
+    findOrphanPaths,
     type NoteRef,
     type ParentIndex,
 } from '../core/notes';
@@ -93,7 +94,6 @@ export class NoteTreeView extends ItemView {
         this.groups = createGroups(this.app, this.settings);
         const groupIds = [
             this.groups.vault.id,
-            this.groups.orphans.id,
             ...this.groups.custom.map((group) => group.id),
         ];
         if (
@@ -108,8 +108,8 @@ export class NoteTreeView extends ItemView {
     }
 
     private groupSettings(id: string): { sort?: SortId } | undefined {
-        if (id === 'vault' || id === 'orphans')
-            return this.settings.builtinGroups[id];
+        if (id === 'vault')
+            return this.settings.builtinGroups.vault;
         return this.settings.customGroups.find((g) => g.id === id);
     }
 
@@ -123,7 +123,7 @@ export class NoteTreeView extends ItemView {
     private readonly sortControls: SortControls = {
         getDefault: () => this.settings.defaultSort,
         targets: () =>
-            [this.groups.vault, this.groups.orphans, ...this.groups.custom].map(
+            [this.groups.vault, ...this.groups.custom].map(
                 (g) => ({
                     id: g.id,
                     label: g.label,
@@ -315,7 +315,6 @@ export class NoteTreeView extends ItemView {
                     null,
                     [
                         this.groups.vault,
-                        this.groups.orphans,
                         ...this.groups.custom,
                     ].map((group) =>
                         createElement(Tree, {
@@ -330,7 +329,6 @@ export class NoteTreeView extends ItemView {
         };
         this.mountedGroupIds = [
             this.groups.vault.id,
-            this.groups.orphans.id,
             ...this.groups.custom.map((group) => group.id),
         ];
         this.remountTrees = async () => mountGroups();
@@ -516,11 +514,12 @@ export class NoteTreeView extends ItemView {
             files,
             this.settings.parentKey,
         );
+        const orphanPaths = findOrphanPaths(files, this.parentIndex);
         const icons = new Map(
             files.map((file) => [
                 file.path,
                 frontmatterIcon(this.app, file) ??
-                    resolveRuleIcon(file, this.app, this.settings.iconRules),
+                    resolveRuleIcon(file, this.app, this.settings.iconRules, orphanPaths),
             ]),
         );
         this.signatures = new Map(

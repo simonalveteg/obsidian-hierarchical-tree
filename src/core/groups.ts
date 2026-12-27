@@ -9,7 +9,7 @@ export class TreeGroup {
         public readonly id: string,
         public readonly label: string,
         public readonly icon: string | null = null,
-        public readonly filter: (file: TFile, app: App) => boolean = () => true,
+        public readonly filter: (file: TFile, app: App, orphanPaths: ReadonlySet<string>) => boolean = () => true,
         public readonly compare: (a: TFile, b: TFile) => number = SORT_OPTIONS[
             SortType.ModifiedDesc
         ].compare,
@@ -20,7 +20,6 @@ export class TreeGroup {
 
 export interface GroupSet {
     vault: TreeGroup;
-    orphans: TreeGroup;
     custom: TreeGroup[];
 }
 
@@ -42,7 +41,7 @@ function createTagGroup(
         s.id,
         s.label,
         s.icon,
-        (file: TFile, app) => matchesGroupFilter(file, app, filter),
+        (file, app, orphanPaths) => matchesGroupFilter(file, app, filter, orphanPaths),
         getComparator(s.sort ?? defaultSort),
         s.ignoreGlobalFilters ?? false,
         s.includeDescendants ?? false,
@@ -60,13 +59,6 @@ export function createGroups(
             'vault',
             undefined,
             getComparator(builtinGroups.vault.sort ?? defaultSort),
-        ),
-        orphans: new TreeGroup(
-            'orphans',
-            'Orphans',
-            'circle-dot-dashed',
-            undefined,
-            getComparator(builtinGroups.orphans.sort ?? defaultSort),
         ),
         custom: settings.customGroups
             .filter((g) => g.enabled)

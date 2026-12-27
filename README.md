@@ -9,6 +9,12 @@ The repo depends on the latest plugin API (obsidian.d.ts) in TypeScript Definiti
 
 The note tree context menu can export selected notes as a ZIP archive. Exports include the selected Markdown notes and directly linked or embedded non-Markdown files, preserving vault-relative paths. References to files included in the export are rewritten when Obsidian can resolve them; unresolved links, external links, and links to notes not included in the export are left unchanged. Export runs locally and does not send vault content over the network.
 
+## Filtering orphans
+
+Orphans is a default group that matches orphaned notes. You can rename, reorder, disable, delete, or change its conditions like any other group. Orphaned notes do not appear in the vault tree, even if the Orphans group is disabled or deleted.
+
+Choose **Include** or **Exclude** for each condition or nested condition group. Exclude matches notes that do not meet that condition. Conditions are combined using **Match all** or **Match any**, so use **Match all** when every exclusion must apply.
+
 This sample plugin demonstrates some of the basic functionality the plugin API can do.
 
 - Adds a ribbon icon, which shows a Notice when clicked.

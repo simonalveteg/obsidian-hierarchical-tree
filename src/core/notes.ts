@@ -5,6 +5,19 @@ export type ParentIndex = Map<string, TFile[]>;
 
 export type NoteRef = { file: TFile; parent: TFile | null; groupId: string; };
 
+export function findOrphanPaths(files: TFile[], index: ParentIndex): Set<string> {
+    const included = new Set(files.map((file) => file.path));
+    const orphans = new Set(included);
+    for (const file of files) {
+        for (const parent of index.get(file.path) ?? []) {
+            if (!included.has(parent.path)) continue;
+            orphans.delete(file.path);
+            orphans.delete(parent.path);
+        }
+    }
+    return orphans;
+}
+
 
 export function buildParentIndex(
     app: App,

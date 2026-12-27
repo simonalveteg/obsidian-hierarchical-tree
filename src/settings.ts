@@ -10,17 +10,20 @@ export interface GroupFilterGroup {
     type: 'group';
     operator: 'and' | 'or';
     conditions: GroupFilter[];
+    exclude?: boolean;
 }
 
-export type GroupFilterCondition =
+export type GroupFilterCondition = (
     | { type: 'folder'; path: string }
     | { type: 'tag'; tag: string }
+    | { type: 'orphan' }
     | {
           type: 'property';
           key: string;
           operator: 'exists' | 'missing' | 'equals' | 'not-equals' | 'contains';
           value?: string;
-      };
+      }
+) & { exclude?: boolean };
 
 export interface CustomGroupSettings {
     id: string;
@@ -50,8 +53,8 @@ export interface NoteHierarchySettings {
     defaultSort: SortId;
     builtinGroups: {
         vault: BuiltinGroupSettings;
-        orphans: BuiltinGroupSettings;
     };
+    groupSchemaVersion: number;
     customGroups: CustomGroupSettings[];
     iconRules: IconRule[];
 }
@@ -65,9 +68,20 @@ export const DEFAULT_SETTINGS: NoteHierarchySettings = {
     defaultSort: SortType.ModifiedDesc,
     builtinGroups: {
         vault: {},
-        orphans: {},
     },
+    groupSchemaVersion: 1,
     customGroups: [
+        {
+            id: 'orphans',
+            label: 'Orphans',
+            icon: 'circle-dot-dashed',
+            enabled: true,
+            filter: {
+                type: 'group',
+                operator: 'and',
+                conditions: [{ type: 'orphan' }],
+            },
+        },
         {
             id: 'fleeting',
             label: 'Fleeting',

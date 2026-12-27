@@ -675,3 +675,333 @@ test('virtualizes expanded rows and search results while revealing offscreen not
     await act(async () => root.unmount());
     container.remove();
 });
+
+const coreBundle = esbuild.buildSync({
+    stdin: {
+        contents: `
+            export { createGroups } from './src/core/groups';
+            export { buildRoots } from './src/core/tree';
+            export { DEFAULT_SETTINGS } from './src/settings';
+            export { matchesGroupFilter, normalizeFilterGroup } from './src/core/groupFilters';
+        `,
+        resolveDir: process.cwd(),
+        loader: 'ts',
+    },
+    bundle: true,
+    write: false,
+    platform: 'node',
+    format: 'cjs',
+    external: ['obsidian'],
+});
+const compiledCore = { exports: {} };
+new Function('require', 'module', 'exports', coreBundle.outputFiles[0].text)(
+    (id) => id === 'obsidian' ? { getAllTags: (cache) => cache.tags ?? [] } : require(id),
+    compiledCore,
+    compiledCore.exports,
+);
+const { createGroups, buildRoots, DEFAULT_SETTINGS, matchesGroupFilter, normalizeFilterGroup } = compiledCore.exports;
+
+const makeGroupFile = (name, folder = '') => ({
+    path: `${folder ? `${folder}/` : ''}${name}.md`,
+    basename: name,
+    parent: { path: folder },
+    stat: { ctime: 0, mtime: 0 },
+});
+
+test('orphan conditions filter only orphaned notes after separating the vault tree', () => {
+    const keep = makeGroupFile('Keep', 'Work');
+    const hidden = makeGroupFile('Hidden', 'Personal');
+    const parent = makeGroupFile('Parent', 'Work');
+    const child = makeGroupFile('Child', 'Work');
+    const files = [keep, hidden, parent, child];
+    const parents = new Map([[child.path, [parent]]]);
+    const app = {
+        vault: { getName: () => 'Vault' },
+        metadataCache: { getFileCache: () => ({}) },
+    };
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    settings.customGroups = [settings.customGroups[0]];
+    const roots = () => buildRoots(app, files, parents, new Map(), createGroups(app, settings));
+    const names = (nodes) => nodes.map((node) => node.file.basename);
+
+    let result = roots();
+    assert.deepEqual(names(result.find((node) => node.group.id === 'orphans').children).sort(), ['Hidden', 'Keep']);
+    assert.deepEqual(names(result.find((node) => node.group.id === 'vault').children), ['Parent']);
+
+    settings.customGroups[0].filter = {
+        type: 'group',
+        operator: 'and',
+        conditions: [{ type: 'orphan' }, { type: 'folder', path: 'Work' }],
+    };
+    result = roots();
+    assert.deepEqual(names(result.find((node) => node.group.id === 'orphans').children), ['Keep']);
+    assert.deepEqual(names(result.find((node) => node.group.id === 'vault').children), ['Parent']);
+    assert.equal(result.find((node) => node.group.id === 'vault').children[0].children[0].file, child);
+
+    settings.customGroups[0].filter.conditions[1].path = 'Missing';
+    result = roots();
+    assert.deepEqual(result.find((node) => node.group.id === 'orphans').children, []);
+    assert.deepEqual(names(result.find((node) => node.group.id === 'vault').children), ['Parent']);
+});
+
+test('orphan filters support nested conditions and metadata like custom groups', () => {
+    const tagged = makeGroupFile('Tagged');
+    const archived = makeGroupFile('Archived');
+    const untagged = makeGroupFile('Untagged');
+    const metadata = new Map([
+        [tagged.path, { tags: ['#work'] }],
+        [archived.path, { tags: ['#work'], frontmatter: { archived: true } }],
+    ]);
+    const app = {
+        vault: { getName: () => 'Vault' },
+        metadataCache: { getFileCache: (file) => metadata.get(file.path) },
+    };
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    settings.customGroups = [settings.customGroups[0]];
+    settings.customGroups[0].filter = {
+        type: 'group',
+        operator: 'and',
+        conditions: [
+            { type: 'orphan' },
+            { type: 'group', operator: 'or', conditions: [{ type: 'tag', tag: '#work' }] },
+            { type: 'property', key: 'archived', operator: 'missing' },
+        ],
+    };
+    const groups = createGroups(app, settings);
+    const roots = buildRoots(app, [tagged, archived, untagged], new Map(), new Map(), groups);
+    assert.deepEqual(roots[0].children.map((node) => node.file.basename), ['Tagged']);
+});
+
+test('exclusions survive saved settings and apply to orphan and custom groups', () => {
+    const keep = makeGroupFile('Keep', 'Work');
+    const tagged = makeGroupFile('Tagged', 'Work');
+    const outside = makeGroupFile('Outside', 'Personal');
+    const metadata = new Map([[tagged.path, { tags: ['#private/child'] }]]);
+    const app = {
+        vault: { getName: () => 'Vault' },
+        metadataCache: { getFileCache: (file) => metadata.get(file.path) },
+    };
+    const filter = {
+        type: 'group',
+        operator: 'and',
+        conditions: [
+            { type: 'folder', path: 'Work' },
+            { type: 'tag', tag: '#private', exclude: true },
+            { type: 'property', key: 'archived', operator: 'exists', exclude: true },
+        ],
+    };
+    const loaded = normalizeFilterGroup(JSON.parse(JSON.stringify(filter)));
+    assert.deepEqual(loaded, filter);
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    settings.customGroups[0].filter = {
+        type: 'group', operator: 'and', conditions: [{ type: 'orphan' }, loaded],
+    };
+    settings.customGroups = [settings.customGroups[0], { id: 'custom', label: 'Custom', icon: null, enabled: true, filter: loaded }];
+    const roots = buildRoots(app, [keep, tagged, outside], new Map(), new Map(), createGroups(app, settings));
+    for (const id of ['orphans', 'custom'])
+        assert.deepEqual(roots.find((node) => node.group.id === id).children.map((node) => node.file), [keep]);
+    assert.equal(roots.some((node) => node.group.id === 'vault'), false);
+});
+
+test('exclusions compose with any and nested conditions while old filters remain inclusive', () => {
+    const work = makeGroupFile('Work', 'Work');
+    const privateWork = makeGroupFile('Private', 'Work');
+    const personal = makeGroupFile('Personal', 'Personal');
+    const app = { metadataCache: { getFileCache: (file) => ({
+        tags: file === privateWork ? ['#private'] : [],
+    }) } };
+    const group = {
+        type: 'group', operator: 'or', conditions: [
+            { type: 'folder', path: 'Work', exclude: true },
+            { type: 'group', operator: 'and', exclude: true, conditions: [
+                { type: 'tag', tag: '#private' },
+            ] },
+        ],
+    };
+    const loaded = normalizeFilterGroup(JSON.parse(JSON.stringify(group)));
+    assert.deepEqual(loaded, group);
+    assert.equal(matchesGroupFilter(work, app, loaded, new Set()), true);
+    assert.equal(matchesGroupFilter(privateWork, app, loaded, new Set()), false);
+    assert.equal(matchesGroupFilter(personal, app, loaded, new Set()), true);
+
+    const legacy = normalizeFilterGroup({ type: 'group', operator: 'and', conditions: [
+        { type: 'folder', path: 'Work' },
+    ] });
+    assert.equal(matchesGroupFilter(work, app, legacy, new Set()), true);
+    assert.equal(matchesGroupFilter(personal, app, legacy, new Set()), false);
+});
+
+test('editable orphan groups follow custom group filters and global filter options', () => {
+    const parent = makeGroupFile('Parent');
+    const child = makeGroupFile('Child');
+    const isolated = makeGroupFile('Isolated');
+    const parents = new Map([[child.path, [parent]]]);
+    const app = {
+        vault: { getName: () => 'Vault' },
+        metadataCache: { getFileCache: () => ({}) },
+    };
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    const group = settings.customGroups[0];
+    settings.customGroups = [group];
+    const roots = () => buildRoots(app, [parent, isolated], parents, new Map(), createGroups(app, settings), [parent, child, isolated]);
+    assert.deepEqual(roots().find((node) => node.group.id === 'orphans').children.map((node) => node.file.basename).sort(), ['Isolated', 'Parent']);
+    group.ignoreGlobalFilters = true;
+    assert.deepEqual(roots().find((node) => node.group.id === 'orphans').children.map((node) => node.file.basename), ['Isolated']);
+    group.filter.conditions = [];
+    assert.deepEqual(roots().find((node) => node.group.id === 'orphans').children.map((node) => node.file.basename).sort(), ['Isolated', 'Parent']);
+    group.enabled = false;
+    assert.equal(roots().some((node) => node.group.id === 'orphans'), false);
+    assert.equal(roots().some((node) => node.group.id === 'vault'), false);
+});
+
+test('legacy orphan settings migrate once and retain their filters and sort', async () => {
+    const bundle = esbuild.buildSync({
+        entryPoints: ['src/main.ts'],
+        bundle: true,
+        write: false,
+        platform: 'node',
+        format: 'cjs',
+        external: ['obsidian', './ui/view', './ui/settings'],
+    });
+    const filter = {
+        type: 'group', operator: 'or', conditions: [
+            { type: 'tag', tag: '#private', exclude: true },
+            { type: 'folder', path: 'Work' },
+        ],
+    };
+    let saved = {
+        builtinGroups: { vault: {}, orphans: { sort: 'name-asc', filter } },
+        customGroups: [{ id: 'orphans', label: 'Existing', icon: null, enabled: true }],
+    };
+    let saves = 0;
+    class Plugin {
+        constructor() { this.app = {}; this.manifest = { id: 'test' }; }
+        async loadData() { return structuredClone(saved); }
+        async saveData(data) { saved = structuredClone(data); saves++; }
+        addSettingTab() {}
+        registerView() {}
+        addCommand() {}
+    }
+    const module = { exports: {} };
+    new Function('require', 'module', 'exports', bundle.outputFiles[0].text)(
+        (id) => {
+            if (id === 'obsidian') return { Plugin };
+            if (id === './ui/view') return { NoteTreeView: class {}, VIEW_TYPE_NOTE_TREE: 'test' };
+            if (id === './ui/settings') return { NoteHierarchySettingTab: class {} };
+            return require(id);
+        },
+        module,
+        module.exports,
+    );
+    const first = new module.exports.default();
+    await first.onload();
+    assert.equal(saves, 1);
+    assert.equal(saved.groupSchemaVersion, 1);
+    assert.equal(saved.customGroups[0].id, 'orphans-1');
+    assert.equal(saved.customGroups[0].sort, 'name-asc');
+    assert.deepEqual(saved.customGroups[0].filter.conditions, [{ type: 'orphan' }, filter]);
+    assert.equal(saved.customGroups[1].label, 'Existing');
+    saved.customGroups.splice(0, 1);
+    const reloaded = new module.exports.default();
+    await reloaded.onload();
+    assert.equal(saves, 1);
+    assert.deepEqual(reloaded.settings.customGroups.map((group) => group.id), ['orphans']);
+});
+
+test('Groups settings contain Orphans and persist exclusion choices', async () => {
+    const prototype = window.HTMLElement.prototype;
+    prototype.createEl = function (tag, options = {}) {
+        const element = document.createElement(tag);
+        if (options.cls) element.className = options.cls;
+        if (options.text) element.textContent = options.text;
+        if (options.value !== undefined) element.value = options.value;
+        if (options.type) element.type = options.type;
+        for (const [key, value] of Object.entries(options.attr ?? {}))
+            element.setAttribute(key, value);
+        this.append(element);
+        return element;
+    };
+    prototype.createDiv = function (options) { return this.createEl('div', options); };
+    prototype.createSpan = function (options) { return this.createEl('span', options); };
+    prototype.setText = function (text) { this.textContent = text; };
+
+    const bundle = esbuild.buildSync({
+        entryPoints: ['src/ui/settings.ts'],
+        bundle: true,
+        write: false,
+        platform: 'node',
+        format: 'cjs',
+        external: ['obsidian', './view', './IconModal'],
+    });
+    const stub = {
+        PluginSettingTab: class { constructor(app) { this.app = app; } },
+        FuzzySuggestModal: class {},
+        Setting: class {
+            setName() { return this; }
+            setDesc() { return this; }
+            addToggle(callback) {
+                callback({ setValue() { return this; }, onChange() { return this; } });
+                return this;
+            }
+        },
+        setIcon() {},
+    };
+    const module = { exports: {} };
+    new Function('require', 'module', 'exports', bundle.outputFiles[0].text)(
+        (id) => {
+            if (id === 'obsidian') return stub;
+            if (id === './view') return { NoteTreeView: class {}, VIEW_TYPE_NOTE_TREE: 'note-tree-view' };
+            if (id === './IconModal') return { IconModal: class {} };
+            return require(id);
+        },
+        module,
+        module.exports,
+    );
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    settings.customGroups[0].filter.conditions.push({ type: 'folder', path: 'Private' });
+    let saved;
+    const app = {
+        workspace: { getLeavesOfType: () => [] },
+        vault: { getMarkdownFiles: () => [] },
+    };
+    const plugin = { settings, async saveData(data) { saved = structuredClone(data); } };
+    const tab = new module.exports.NoteHierarchySettingTab(app, plugin, 'test');
+    const container = document.createElement('div');
+    tab.renderGroups(container);
+    const heading = container.querySelector('.note-hierarchy-custom-groups-heading');
+    const list = container.querySelector('.note-hierarchy-custom-groups-list');
+    assert.equal(heading.querySelector('.setting-item-name').textContent, 'Groups');
+    const orphanCard = list.querySelector('[data-group-id="orphans"]');
+    assert.ok(orphanCard);
+    assert.ok(orphanCard.textContent.includes('Orphaned note'));
+    orphanCard.querySelector('.note-hierarchy-filter-add').click();
+    assert.equal(
+        orphanCard.querySelector('.note-hierarchy-filter-new-type option[value="orphan"]').textContent,
+        'Orphaned note',
+    );
+    assert.ok(list.querySelector('[data-group-id="fleeting"]'));
+
+    const selector = orphanCard.querySelectorAll('.note-hierarchy-filter-polarity')[1];
+    selector.value = 'exclude';
+    selector.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(saved.customGroups[0].filter.conditions[1].exclude, true);
+    const name = orphanCard.querySelector('.note-hierarchy-group-name');
+    name.value = 'Standalone';
+    name.dispatchEvent(new window.Event('input', { bubbles: true }));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(saved.customGroups[0].label, 'Standalone');
+    const enabled = orphanCard.querySelector('.note-hierarchy-group-checkbox');
+    enabled.checked = false;
+    enabled.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(saved.customGroups[0].enabled, false);
+    orphanCard.parentElement.querySelector('[aria-label="Move group down"]').click();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(saved.customGroups[1].id, 'orphans');
+    const rerendered = document.createElement('div');
+    tab.renderGroups(rerendered);
+    rerendered.querySelector('[data-group-id="orphans"] .note-hierarchy-group-delete').click();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(saved.customGroups.some((group) => group.id === 'orphans'), false);
+});

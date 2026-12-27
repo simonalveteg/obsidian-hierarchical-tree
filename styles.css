@@ -394,7 +394,7 @@
 
 .note-hierarchy-filter-condition {
     display: grid;
-    grid-template-columns: 76px minmax(0, 1fr) 30px;
+    grid-template-columns: 100px 76px minmax(0, 1fr) 30px;
     align-items: center;
     gap: var(--size-2-2);
     min-width: 0;
@@ -403,8 +403,16 @@
 
 .note-hierarchy-filter-condition.is-property {
     grid-template-columns:
-        76px minmax(70px, 1fr) minmax(110px, auto) minmax(70px, 1fr)
+        100px 76px minmax(70px, 1fr) minmax(110px, auto) minmax(70px, 1fr)
         30px;
+}
+
+.note-hierarchy-filter-condition .note-hierarchy-filter-remove {
+    grid-column: -2 / -1;
+}
+
+.note-hierarchy-filter-polarity {
+    min-width: 0;
 }
 
 .note-hierarchy-filter-kind {
@@ -469,6 +477,10 @@
         grid-column: 1 / -1;
     }
 
+    .note-hierarchy-filter-condition .note-hierarchy-filter-polarity {
+        grid-column: 1 / -1;
+    }
+
     .note-hierarchy-filter-property-operator,
     .note-hierarchy-filter-key,
     .note-hierarchy-filter-property-value {
@@ -479,7 +491,7 @@
 
     .note-hierarchy-filter-condition.is-property .note-hierarchy-filter-remove {
         grid-column: 2;
-        grid-row: 2;
+        grid-row: 3;
     }
 }
 

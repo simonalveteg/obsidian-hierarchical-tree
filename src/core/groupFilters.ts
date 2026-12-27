@@ -5,6 +5,48 @@ import type {
     GroupFilterGroup,
 } from '../settings';
 
+function normalizeFilter(value: unknown, depth = 0): GroupFilter | null {
+    if (typeof value !== 'object' || value === null || Array.isArray(value) || depth > 16)
+        return null;
+    const item = value as Record<string, unknown>;
+    const exclude = item.exclude === true ? { exclude: true } : {};
+    if (item.type === 'group') {
+        const operator = item.operator === 'or' ? 'or' : 'and';
+        const conditions = Array.isArray(item.conditions)
+            ? item.conditions
+                  .map((condition) => normalizeFilter(condition, depth + 1))
+                  .filter((condition): condition is GroupFilter => condition !== null)
+            : [];
+        return { type: 'group', operator, conditions, ...exclude };
+    }
+    if (item.type === 'folder' && typeof item.path === 'string')
+        return { type: 'folder', path: item.path, ...exclude };
+    if (item.type === 'tag' && typeof item.tag === 'string')
+        return { type: 'tag', tag: item.tag, ...exclude };
+    if (item.type === 'orphan') return { type: 'orphan', ...exclude };
+    if (item.type === 'property' && typeof item.key === 'string') {
+        const operators = ['exists', 'missing', 'equals', 'not-equals', 'contains'] as const;
+        const operator = operators.includes(item.operator as (typeof operators)[number])
+            ? (item.operator as (typeof operators)[number])
+            : 'exists';
+        return {
+            type: 'property',
+            key: item.key,
+            operator,
+            ...(operator !== 'exists' && operator !== 'missing'
+                ? { value: typeof item.value === 'string' ? item.value : '' }
+                : {}),
+            ...exclude,
+        };
+    }
+    return null;
+}
+
+export function normalizeFilterGroup(value: unknown): GroupFilterGroup | null {
+    const filter = normalizeFilter(value);
+    return filter?.type === 'group' ? filter : null;
+}
+
 function normalizeTag(tag: string): string {
     const trimmed = tag.trim().replace(/^#+/, '');
     return trimmed ? `#${trimmed}`.toLocaleLowerCase() : '';
@@ -66,24 +108,28 @@ function matchesCondition(
     file: TFile,
     app: App,
     condition: GroupFilterCondition,
+    orphanPaths: ReadonlySet<string>,
 ): boolean {
     if (condition.type === 'folder') return matchesFolder(file, condition.path);
     if (condition.type === 'tag') return matchesTag(file, app, condition.tag);
+    if (condition.type === 'orphan') return orphanPaths.has(file.path);
     return matchesProperty(file, app, condition);
 }
 
-function matchesFilter(file: TFile, app: App, filter: GroupFilter): boolean {
-    if (filter.type !== 'group') return matchesCondition(file, app, filter);
-    if (filter.conditions.length === 0) return true;
-    return filter.operator === 'and'
-        ? filter.conditions.every((condition) => matchesFilter(file, app, condition))
-        : filter.conditions.some((condition) => matchesFilter(file, app, condition));
+function matchesFilter(file: TFile, app: App, filter: GroupFilter, orphanPaths: ReadonlySet<string>): boolean {
+    const matches = filter.type !== 'group'
+        ? matchesCondition(file, app, filter, orphanPaths)
+        : filter.conditions.length === 0 || (filter.operator === 'and'
+            ? filter.conditions.every((condition) => matchesFilter(file, app, condition, orphanPaths))
+            : filter.conditions.some((condition) => matchesFilter(file, app, condition, orphanPaths)));
+    return filter.exclude ? !matches : matches;
 }
 
 export function matchesGroupFilter(
     file: TFile,
     app: App,
     filter: GroupFilterGroup,
+    orphanPaths: ReadonlySet<string>,
 ): boolean {
-    return matchesFilter(file, app, filter);
+    return matchesFilter(file, app, filter, orphanPaths);
 }

@@ -180,7 +180,6 @@ export function showMenu(
     if (
         selection.kind === UiTarget.Group &&
         selection.groupId !== 'vault' &&
-        selection.groupId !== 'orphans' &&
         env.ui.openGroupSettings
     ) {
         menu.addItem((item) =>
