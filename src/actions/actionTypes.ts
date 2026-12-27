@@ -46,6 +46,7 @@ export type UiEnv = {
     notice(message: string): void;
     openFile(file: TFile): void;
     onReparented?(notes: NoteRef[], target: TFile): void;
+    prepareParentChange?(note: TFile, parent: TFile): () => void;
     manageIcon(
         files: TFile[],
         adjustSelection?: (

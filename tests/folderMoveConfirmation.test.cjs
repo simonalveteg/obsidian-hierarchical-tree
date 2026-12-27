@@ -63,7 +63,7 @@ const obsidian = { Modal, ButtonComponent, setIcon() {}, Notice: class {} };
 const bundled = esbuild.buildSync({
     stdin: {
         contents:
-            "export { confirmModal } from './src/ui/ConfirmModal'; export { reparentNotesAction } from './src/actions/reparent'; export { UiTarget } from './src/actions/actionTypes';",
+            "export { confirmModal } from './src/ui/ConfirmModal'; export { reparentNotesAction, tryDrop } from './src/actions/reparent'; export { UiTarget } from './src/actions/actionTypes';",
         resolveDir: process.cwd(),
         loader: 'ts',
     },
@@ -80,7 +80,7 @@ new Function('require', 'module', 'exports', bundled.outputFiles[0].text)(
     compiled,
     compiled.exports,
 );
-const { confirmModal, reparentNotesAction, UiTarget } = compiled.exports;
+const { confirmModal, reparentNotesAction, tryDrop, UiTarget } = compiled.exports;
 
 test('shows source and destination and preserves cancellation', async () => {
     const result = confirmModal(
@@ -203,4 +203,76 @@ test('change-parent action reports a successful reparent to the view', async () 
     };
     await reparentNotesAction.run({ kind: UiTarget.Note, note }, env);
     assert.deepEqual(result, { notes: [note], destination: target });
+});
+
+test('prepares the active parent snapshot before writing frontmatter', async () => {
+    const target = { path: 'Target/parent.md', parent: { path: 'Target' } };
+    const note = {
+        file: { path: 'Notes/note.md', parent: { path: 'Notes' } },
+        parent: null,
+        groupId: 'test',
+    };
+    let parentPaths = ['Existing/parent.md'];
+    let pathsDuringWrite;
+    const prepareParentChange = (_file, parent) => {
+        const previousPaths = parentPaths;
+        const expectedPaths = [...new Set([...previousPaths, parent.path])].sort();
+        parentPaths = expectedPaths;
+        return () => {
+            if (parentPaths === expectedPaths) parentPaths = previousPaths;
+        };
+    };
+    const app = {
+        metadataCache: { fileToLinktext: (file) => file.path },
+        fileManager: {
+            processFrontMatter: async () => {
+                pathsDuringWrite = [...parentPaths];
+            },
+        },
+    };
+
+    assert.equal(
+        await tryDrop(app, [note], target, false, 'up', false, prepareParentChange),
+        true,
+    );
+    assert.deepEqual(pathsDuringWrite, ['Existing/parent.md', target.path]);
+    assert.deepEqual(parentPaths, pathsDuringWrite);
+});
+
+test('rolls back the active parent snapshot when the frontmatter write fails', async () => {
+    const target = { path: 'Target/parent.md', parent: { path: 'Target' } };
+    const note = {
+        file: { path: 'Notes/note.md', parent: { path: 'Notes' } },
+        parent: null,
+        groupId: 'test',
+    };
+    const originalPaths = ['Existing/parent.md'];
+    let parentPaths = originalPaths;
+    const prepareParentChange = (_file, parent) => {
+        const previousPaths = parentPaths;
+        const expectedPaths = [...new Set([...previousPaths, parent.path])].sort();
+        parentPaths = expectedPaths;
+        return () => {
+            if (parentPaths === expectedPaths) parentPaths = previousPaths;
+        };
+    };
+    const app = {
+        metadataCache: { fileToLinktext: (file) => file.path },
+        fileManager: {
+            processFrontMatter: async () => {
+                throw new Error('write failed');
+            },
+        },
+    };
+    const originalConsoleError = console.error;
+    console.error = () => {};
+    try {
+        assert.equal(
+            await tryDrop(app, [note], target, false, 'up', false, prepareParentChange),
+            false,
+        );
+    } finally {
+        console.error = originalConsoleError;
+    }
+    assert.equal(parentPaths, originalPaths);
 });

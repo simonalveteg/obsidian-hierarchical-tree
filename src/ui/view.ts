@@ -209,6 +209,8 @@ export class NoteTreeView extends ItemView {
                                 .getLeaf(false)
                                 .openFile(file);
                         },
+                        prepareParentChange: (note, parent) =>
+                            this.prepareParentChange(note, parent),
                         onReparented: (notes, target) => {
                             if (
                                 node.kind !== 'file' ||
@@ -272,7 +274,7 @@ export class NoteTreeView extends ItemView {
                     (await confirmModal(
                         this.app,
                         'Move notes to parent folder?',
-                        'Also move the selected note files into the same folder as their new parent?',
+                        'Also move the selected notes into the same folder as their new parent?',
                         undefined,
                         undefined,
                         folderMovePreview(moveCandidates.map((candidate) => candidate.file), target),
@@ -290,6 +292,7 @@ export class NoteTreeView extends ItemView {
                               )
                             : true
                         : false,
+                            (note, parent) => this.prepareParentChange(note, parent),
                 ).then((success) => {
                     if (success)
                         new Notice(
@@ -395,6 +398,25 @@ export class NoteTreeView extends ItemView {
         this.activeParentPaths = file ? this.parentPaths(file) : [];
         this.activeParentSnapshotReady =
             file !== null && this.app.metadataCache.getFileCache(file) !== null;
+    }
+
+    private prepareParentChange(note: TFile, parent: TFile): () => void {
+        if (
+            this.activeFile?.path !== note.path ||
+            !this.activeParentSnapshotReady
+        )
+            return () => {};
+
+        const previousPaths = this.activeParentPaths;
+        const expectedPaths = [...new Set([...previousPaths, parent.path])].sort();
+        this.activeParentPaths = expectedPaths;
+        return () => {
+            if (
+                this.activeFile?.path === note.path &&
+                this.activeParentPaths === expectedPaths
+            )
+                this.activeParentPaths = previousPaths;
+        };
     }
 
     private parentPaths(file: TFile): string[] {

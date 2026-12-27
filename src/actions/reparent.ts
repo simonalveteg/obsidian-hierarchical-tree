@@ -46,7 +46,7 @@ export const reparentNotesAction: ActionDef = {
             ) &&
             (await env.ui.confirm?.(
                 'Move notes to parent folder?',
-                'Also move the selected note files into the same folder as their new parent?',
+                'Also move the selected notes into the same folder as their new parent?',
                 folderMovePreview(candidates.map((candidate) => candidate.file), target),
             ));
 
@@ -64,6 +64,8 @@ export const reparentNotesAction: ActionDef = {
                 false,
                 env.parentKey,
                 shouldMoveFiles,
+                (note, parent) =>
+                    env.ui.prepareParentChange?.(note, parent) ?? (() => {}),
             )
         ) {
             env.ui.onReparented?.(movedNotes, target);
@@ -133,11 +135,13 @@ export async function tryDrop(
     add: boolean,
     parentKey = 'up',
     moveToTargetFolder: boolean | ReadonlySet<string> = false,
+    prepareParentChange?: (note: TFile, parent: TFile) => () => void,
 ): Promise<boolean> {
     for (const candidate of candidates) {
         const note = candidate.file
         const parent = candidate.parent
         const sourcePath = note.path;
+        let rollbackParentChange: (() => void) | undefined;
         try {
             const targetFolder = target.parent?.path ?? '';
             const shouldMoveToTargetFolder =
@@ -154,6 +158,7 @@ export async function tryDrop(
                 await app.fileManager.renameFile(note, newPath);
             }
             const link = linkToFile(app, target, note.path);
+            rollbackParentChange = prepareParentChange?.(note, target);
             await app.fileManager.processFrontMatter(
                 note,
                 (frontmatter: Record<string, unknown>) => {
@@ -194,7 +199,9 @@ export async function tryDrop(
                     frontmatter[parentKey] = entries;
                 },
             );
+            rollbackParentChange = undefined;
         } catch (error) {
+            rollbackParentChange?.();
             console.error('tryDrop failed', error);
             new Notice('Could not update parents');
             return false;
