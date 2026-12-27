@@ -1,6 +1,7 @@
 import {
     App,
     ButtonComponent,
+    Menu,
     Modal,
     Notice,
     setIcon,
@@ -19,11 +20,71 @@ type FolderNode = {
 
 type FolderSelection = { folder: string; files: TFile[] } | null;
 
+class CreateFolderModal extends Modal {
+    private input!: HTMLInputElement;
+    private createButton!: ButtonComponent;
+
+    constructor(
+        app: App,
+        private readonly parentPath: string,
+        private readonly createFolder: (name: string) => Promise<boolean>,
+    ) {
+        super(app);
+    }
+
+    onOpen() {
+        this.setTitle('Create folder');
+        this.contentEl.createEl('p', {
+            text: `Create inside ${this.parentPath || 'Vault root'}`,
+        });
+        this.input = this.contentEl.createEl('input', {
+            type: 'text',
+            placeholder: 'Folder name',
+            attr: { 'aria-label': 'Folder name' },
+        });
+        this.input.addEventListener('input', () => this.updateCreateButton());
+        this.input.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter' && !this.createButton.buttonEl.disabled)
+                void this.submit();
+        });
+
+        const footer = this.contentEl.createDiv({
+            cls: 'modal-button-container',
+        });
+        new ButtonComponent(footer)
+            .setButtonText('Cancel')
+            .onClick(() => this.close());
+        this.createButton = new ButtonComponent(footer)
+            .setButtonText('Create folder')
+            .setCta()
+            .setDisabled(true)
+            .onClick(() => void this.submit());
+        this.input.focus();
+    }
+
+    private updateCreateButton() {
+        const name = normalizeFolderPath(this.input.value);
+        const path = this.parentPath ? `${this.parentPath}/${name}` : name;
+        this.createButton.setDisabled(
+            !name ||
+                name.includes('/') ||
+                this.app.vault.getAbstractFileByPath(path) !== null,
+        );
+    }
+
+    private async submit() {
+        const name = normalizeFolderPath(this.input.value);
+        if (!name || name.includes('/')) return;
+        if (await this.createFolder(name)) this.close();
+        else this.updateCreateButton();
+    }
+}
+
 class FolderPickerModal extends Modal {
     private settled = false;
+    private moveSummary!: HTMLElement;
     private search!: HTMLInputElement;
     private list!: HTMLElement;
-    private createButton!: ButtonComponent;
     private confirmButton!: ButtonComponent;
     private selectedPath: string | null = null;
     private selectedFiles: TFile[];
@@ -46,26 +107,25 @@ class FolderPickerModal extends Modal {
         this.setTitle('Move to folder');
         this.search = this.contentEl.createEl('input', {
             type: 'search',
-            placeholder: 'Find or create a folder...',
+            placeholder: 'Find a folder...',
             cls: 'note-tree-folder-search',
             attr: { 'aria-label': 'Find or create a folder' },
         });
-        this.search.addEventListener('input', () => {
-            this.renderFolders();
-            this.updateCreateButton();
-        });
+        this.search.addEventListener('input', () => this.renderFolders());
         this.list = this.contentEl.createDiv({
             cls: 'note-tree-folder-list',
             attr: { role: 'tree', 'aria-label': 'Folders' },
         });
         this.renderFolders();
+        this.moveSummary = this.contentEl.createDiv({
+            cls: 'note-tree-folder-move-summary',
+            attr: { 'aria-live': 'polite' },
+        });
+        this.renderMoveSummary();
 
         const footer = this.contentEl.createDiv({
             cls: 'modal-button-container',
         });
-        this.createButton = new ButtonComponent(footer).onClick(
-            () => void this.createFolder(),
-        );
         new ButtonComponent(footer)
             .setButtonText('Adjust selection')
             .onClick(() => this.adjustSelection());
@@ -77,7 +137,6 @@ class FolderPickerModal extends Modal {
         new ButtonComponent(footer)
             .setButtonText('Cancel')
             .onClick(() => this.close());
-        this.updateCreateButton();
         this.search.focus();
     }
 
@@ -93,12 +152,13 @@ class FolderPickerModal extends Modal {
             .getAllLoadedFiles()
             .filter((file): file is TFolder => file instanceof TFolder)
             .map((folder) => folder.path)
-            .filter(Boolean);
+            .filter((path) =>
+                path.replace(/\\/g, '/').split('/').some(Boolean),
+            );
         this.tree = buildFolderTree(paths);
         if (!this.initialized) {
             for (const folder of this.tree)
-                if (folder.children.length > 0)
-                    this.expanded.add(folder.path);
+                if (folder.children.length > 0) this.expanded.add(folder.path);
             this.initialized = true;
         }
 
@@ -129,7 +189,7 @@ class FolderPickerModal extends Modal {
         if (visible.size === 0 && query && !'vault root'.includes(query)) {
             this.list.createDiv({
                 cls: 'note-tree-folder-empty',
-                text: 'No matching folders. Create one below.',
+                text: 'No matching folders.',
             });
         } else if (paths.length === 0 && !query) {
             this.list.createDiv({
@@ -141,14 +201,20 @@ class FolderPickerModal extends Modal {
 
     private addFolderOption(path: string, label: string, depth: number) {
         const row = this.list.createDiv({
-            cls: 'note-tree-folder-row',
+            cls: `note-tree-folder-row${this.selectedPath === path ? ' is-selected' : ''}`,
             attr: {
                 role: 'treeitem',
                 'aria-level': String(depth + 1),
+                'data-depth': String(depth),
             },
         });
-        row.style.paddingInlineStart = `${8 + depth * 20}px`;
-        row.createSpan({ cls: 'note-tree-folder-spacer' });
+        row.style.setProperty('--folder-depth', String(depth));
+        this.addFolderContextMenu(row, path);
+        row.addEventListener('click', () => this.activateFolder(path, false));
+        setIcon(
+            row.createSpan({ cls: 'note-tree-folder-icon' }),
+            'folder-closed',
+        );
         const option = row.createEl('button', {
             cls: this.folderOptionClass(path),
             attr: {
@@ -158,9 +224,7 @@ class FolderPickerModal extends Modal {
                 'aria-selected': String(this.selectedPath === path),
             },
         });
-        setIcon(option.createSpan({ cls: 'note-tree-folder-icon' }), 'folder');
-        option.createSpan({ text: label });
-        option.addEventListener('click', () => this.selectFolder(path));
+        option.createSpan({ cls: 'note-tree-folder-name', text: label });
     }
 
     private renderFolderNodes(
@@ -171,13 +235,21 @@ class FolderPickerModal extends Modal {
         for (const folder of folders) {
             if (visible.has(folder.path)) {
                 const row = this.list.createDiv({
-                    cls: 'note-tree-folder-row',
+                    cls: `note-tree-folder-row${this.selectedPath === folder.path ? ' is-selected' : ''}`,
                     attr: {
                         role: 'treeitem',
                         'aria-level': String(depth + 1),
+                        'data-depth': String(depth),
                     },
                 });
-                row.style.paddingInlineStart = `${8 + depth * 20}px`;
+                row.style.setProperty('--folder-depth', String(depth));
+                this.addFolderContextMenu(row, folder.path);
+                row.addEventListener('click', () =>
+                    this.activateFolder(
+                        folder.path,
+                        folder.children.length > 0,
+                    ),
+                );
                 if (folder.children.length > 0) {
                     const isExpanded = this.expanded.has(folder.path);
                     const toggle = row.createEl('button', {
@@ -188,15 +260,15 @@ class FolderPickerModal extends Modal {
                             'aria-expanded': String(isExpanded),
                         },
                     });
-                    setIcon(toggle, isExpanded ? 'chevron-down' : 'chevron-right');
-                    toggle.addEventListener('click', () => {
-                        if (this.expanded.has(folder.path))
-                            this.expanded.delete(folder.path);
-                        else this.expanded.add(folder.path);
-                        this.renderFolders();
-                    });
+                    setIcon(
+                        toggle,
+                        isExpanded ? 'folder-open' : 'folder-closed',
+                    );
                 } else {
-                    row.createSpan({ cls: 'note-tree-folder-spacer' });
+                    setIcon(
+                        row.createSpan({ cls: 'note-tree-folder-icon' }),
+                        'folder-closed',
+                    );
                 }
 
                 const option = row.createEl('button', {
@@ -210,14 +282,10 @@ class FolderPickerModal extends Modal {
                         ),
                     },
                 });
-                setIcon(
-                    option.createSpan({ cls: 'note-tree-folder-icon' }),
-                    'folder',
-                );
-                option.createSpan({ text: folder.name });
-                option.addEventListener('click', () =>
-                    this.selectFolder(folder.path),
-                );
+                option.createSpan({
+                    cls: 'note-tree-folder-name',
+                    text: folder.name,
+                });
             }
             if (this.expanded.has(folder.path))
                 this.renderFolderNodes(folder.children, visible, depth + 1);
@@ -240,25 +308,70 @@ class FolderPickerModal extends Modal {
         return containsMatch;
     }
 
-    private updateCreateButton() {
-        const path = normalizeFolderPath(this.search.value);
-        this.createButton
-            .setButtonText(path ? `Create "${path}"` : 'Create folder')
-            .setDisabled(!path || this.app.vault.getAbstractFileByPath(path) !== null);
-    }
-
     private folderOptionClass(path: string): string {
         return `note-tree-folder-option${this.selectedPath === path ? ' is-selected' : ''}`;
     }
 
-    private selectFolder(path: string) {
+    private renderMoveSummary() {
+        this.moveSummary.empty();
+        const fileCount = this.selectedFiles.length;
+        const files = this.moveSummary.createEl('details', {
+            cls: 'note-tree-folder-move-summary-files',
+        });
+        files.createEl('summary', {
+            text: `Moving ${fileCount} ${fileCount === 1 ? 'file' : 'files'}`,
+        });
+        const list = files.createEl('ul');
+        for (const file of this.selectedFiles)
+            list.createEl('li', { text: file.path });
+
+        const destination = this.moveSummary.createDiv({
+            cls: 'note-tree-folder-move-summary-destination',
+        });
+        const hasDestination = this.selectedPath !== null;
+        destination.createSpan({ text: 'Destination: ' });
+        destination.createSpan({
+            cls: hasDestination
+                ? 'note-tree-folder-move-summary-path'
+                : 'note-tree-folder-move-summary-empty',
+            text: hasDestination
+                ? this.selectedPath || 'Vault root'
+                : 'Choose a folder',
+        });
+    }
+
+    private activateFolder(path: string, expandable: boolean) {
+        if (expandable) {
+            if (this.expanded.has(path)) this.expanded.delete(path);
+            else this.expanded.add(path);
+        }
         this.selectedPath = path;
         this.renderFolders();
+        this.renderMoveSummary();
         this.updateConfirmButton();
     }
 
     private updateConfirmButton() {
         this.confirmButton.setDisabled(this.selectedPath === null);
+    }
+
+    private addFolderContextMenu(row: HTMLElement, path: string) {
+        row.addEventListener('contextmenu', (event) => {
+            event.preventDefault();
+            const menu = new Menu();
+            menu.addItem((item) =>
+                item
+                    .setTitle('Create folder')
+                    .onClick(() => this.promptCreateFolder(path)),
+            );
+            menu.showAtMouseEvent(event);
+        });
+    }
+
+    private promptCreateFolder(parentPath: string) {
+        new CreateFolderModal(this.app, parentPath, (name) =>
+            this.createFolder(parentPath, name),
+        ).open();
     }
 
     private confirmSelection() {
@@ -274,30 +387,30 @@ class FolderPickerModal extends Modal {
             SelectionOperation.AssignFolder,
             (files) => {
                 this.selectedFiles = files;
+                this.renderMoveSummary();
             },
         ).open();
     }
 
-    private async createFolder() {
-        const path = normalizeFolderPath(this.search.value);
-        if (!path) return;
-
+    private async createFolder(parentPath: string, name: string) {
+        const path = parentPath ? `${parentPath}/${name}` : name;
         try {
-            let current = '';
-            for (const segment of path.split('/')) {
-                current = current ? `${current}/${segment}` : segment;
-                const existing = this.app.vault.getAbstractFileByPath(current);
-                if (existing instanceof TFolder) continue;
-                if (existing) throw new Error(`A file already exists at ${current}`);
-                await this.app.vault.createFolder(current);
-            }
+            await this.app.vault.createFolder(path);
             this.selectedPath = path;
+            this.search.value = '';
+            let current = '';
+            for (const segment of parentPath.split('/').filter(Boolean)) {
+                current = current ? `${current}/${segment}` : segment;
+                this.expanded.add(current);
+            }
             this.renderFolders();
-            this.updateCreateButton();
+            this.renderMoveSummary();
             this.updateConfirmButton();
+            return true;
         } catch (error) {
             console.error('Creating folder failed', error);
-            new Notice('Could not create folder');
+            new Notice('Could not create folder. It may already exist.');
+            return false;
         }
     }
 
@@ -338,7 +451,8 @@ export function pickFolder(
 
 function buildFolderTree(paths: string[]): FolderNode[] {
     const sorted = [...new Set(paths)].sort(
-        (a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b),
+        (a, b) =>
+            a.split('/').length - b.split('/').length || a.localeCompare(b),
     );
     const nodes = new Map<string, FolderNode>();
     const roots: FolderNode[] = [];
