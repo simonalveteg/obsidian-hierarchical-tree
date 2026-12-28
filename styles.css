@@ -143,6 +143,7 @@
 }
 
 .note-hierarchy-custom-group {
+    container-type: inline-size;
     min-width: 0;
     padding: var(--size-4-3);
     border: 1px solid var(--background-modifier-border);
@@ -195,6 +196,10 @@
     font-size: var(--font-ui-small);
     font-weight: var(--font-medium);
     cursor: pointer;
+}
+
+.note-hierarchy-group-advanced > summary + .setting-item {
+    margin-block-start: var(--size-4-3);
 }
 
 .note-hierarchy-filter-toolbar:empty {
@@ -316,17 +321,19 @@
 }
 
 .note-hierarchy-filter-group.is-nested {
-    margin-block-start: var(--size-2-3);
-    margin-inline-start: var(--size-4-2);
-    padding-inline-start: var(--size-4-3);
-    border-inline-start: 2px solid var(--interactive-accent);
+    margin-block-start: var(--size-4-2);
+    padding: var(--size-4-3);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-s);
+    background: var(--background-secondary);
+    box-shadow: none;
 }
 
 .note-hierarchy-filter-toolbar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--size-2-2);
+    gap: var(--size-4-2);
     min-width: 0;
 }
 
@@ -340,45 +347,38 @@
     display: inline-flex;
     align-items: center;
     gap: var(--size-2-2);
+    color: var(--text-normal);
+    font-size: var(--font-ui-medium);
+}
+
+.note-hierarchy-filter-group.is-nested > .note-hierarchy-filter-toolbar {
+    position: relative;
+    padding-inline-end: 36px;
+}
+
+.note-hierarchy-filter-group.is-nested > .note-hierarchy-filter-toolbar > .note-hierarchy-filter-remove {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+}
+
+.note-hierarchy-filter-count {
+    margin-inline-start: auto;
     color: var(--text-muted);
     font-size: var(--font-ui-small);
 }
 
-.note-hierarchy-filter-logic-choice {
-    min-height: 28px;
-    padding: 0 var(--size-4-2);
-    border: 1px solid var(--background-modifier-border);
-    background: var(--background-primary);
-    color: var(--text-normal);
-    font-size: var(--font-ui-small);
-}
-
-.note-hierarchy-filter-logic-choice:first-of-type {
-    margin-inline-start: var(--size-2-2);
-    border-radius: var(--radius-s) 0 0 var(--radius-s);
-}
-
-.note-hierarchy-filter-logic-choice:last-of-type {
-    margin-inline-start: -1px;
-    border-radius: 0 var(--radius-s) var(--radius-s) 0;
-}
-
-.note-hierarchy-filter-logic-choice[aria-pressed='true'] {
-    position: relative;
-    z-index: 1;
-    border-color: var(--interactive-accent);
-    background: var(--background-modifier-hover);
-    color: var(--text-accent);
-    font-weight: var(--font-semibold);
-}
-
 .note-hierarchy-filter-add-row {
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     justify-content: flex-end;
-    margin-block-start: var(--size-2-3);
+    gap: var(--size-2-2);
+    margin-block-start: var(--size-4-2);
 }
 
-.note-hierarchy-filter-add {
+.note-hierarchy-filter-add,
+.note-hierarchy-filter-add-group {
     flex: none;
 }
 
@@ -386,39 +386,42 @@
     width: min(100%, 260px);
 }
 
-.note-hierarchy-filter-group-label {
-    color: var(--text-muted);
-    font-size: var(--font-ui-small);
-    font-weight: var(--font-semibold);
-}
-
 .note-hierarchy-filter-condition {
     display: grid;
-    grid-template-columns: 100px 76px minmax(0, 1fr) 30px;
+    grid-template-columns: minmax(90px, 1fr) minmax(100px, 1fr) minmax(100px, 2fr) 28px;
     align-items: center;
     gap: var(--size-2-2);
     min-width: 0;
-    margin-block-start: var(--size-2-2);
+    margin-block-start: var(--size-4-2);
 }
 
 .note-hierarchy-filter-condition.is-property {
     grid-template-columns:
-        100px 76px minmax(70px, 1fr) minmax(110px, auto) minmax(70px, 1fr)
-        30px;
+        minmax(90px, 1fr) minmax(80px, 1fr) minmax(140px, 1.5fr) minmax(80px, 1fr)
+        28px;
 }
 
 .note-hierarchy-filter-condition .note-hierarchy-filter-remove {
     grid-column: -2 / -1;
 }
 
-.note-hierarchy-filter-polarity {
+.note-hierarchy-filter-polarity,
+.note-hierarchy-filter-kind,
+.note-hierarchy-filter-key,
+.note-hierarchy-filter-property-operator,
+.note-hierarchy-filter-property-value {
+    width: 100%;
     min-width: 0;
+    color: var(--text-normal);
+    font-size: var(--font-ui-medium);
+}
+
+.note-hierarchy-filter-toolbar > .note-hierarchy-filter-polarity {
+    width: auto;
 }
 
 .note-hierarchy-filter-kind {
     overflow: hidden;
-    color: var(--text-muted);
-    font-size: var(--font-ui-small);
     text-overflow: ellipsis;
     white-space: nowrap;
 }
@@ -431,21 +434,10 @@
     border-radius: var(--radius-s);
     background: var(--background-primary);
     color: var(--text-normal);
+    font-size: var(--font-ui-medium);
     text-align: start;
     text-overflow: ellipsis;
     white-space: nowrap;
-}
-
-.note-hierarchy-filter-key {
-    min-width: 80px;
-}
-
-.note-hierarchy-filter-property-operator {
-    min-width: 120px;
-}
-
-.note-hierarchy-filter-property-value {
-    min-width: 60px;
 }
 
 .note-hierarchy-filter-remove {
@@ -460,38 +452,28 @@
 
 .note-hierarchy-filter-empty {
     margin-block-start: var(--size-2-3);
-    color: var(--text-faint);
-    font-size: var(--font-ui-small);
+    color: var(--text-muted);
+    font-size: var(--font-ui-medium);
 }
 
-@media (max-width: 520px) {
-    .note-hierarchy-filter-condition {
-        grid-template-columns: minmax(0, 1fr) 30px;
+@container (max-width: 520px) {
+    .note-hierarchy-filter-group.is-nested {
+        padding: var(--size-4-2);
     }
 
+    .note-hierarchy-filter-condition,
     .note-hierarchy-filter-condition.is-property {
-        grid-template-columns: minmax(0, 1fr) 30px;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 28px;
     }
 
-    .note-hierarchy-filter-kind {
-        grid-column: 1 / -1;
+    .note-hierarchy-filter-condition .note-hierarchy-filter-remove {
+        grid-column: 3;
+        grid-row: 1;
     }
 
-    .note-hierarchy-filter-condition .note-hierarchy-filter-polarity {
-        grid-column: 1 / -1;
-    }
-
-    .note-hierarchy-filter-property-operator,
-    .note-hierarchy-filter-key,
-    .note-hierarchy-filter-property-value {
-        grid-column: 1;
-        width: 100%;
-        min-width: 0;
-    }
-
-    .note-hierarchy-filter-condition.is-property .note-hierarchy-filter-remove {
-        grid-column: 2;
-        grid-row: 3;
+    .note-hierarchy-filter-condition:not(.is-property) .note-hierarchy-filter-value,
+    .note-hierarchy-filter-condition:not(.is-property) > span {
+        grid-column: 1 / 3;
     }
 }
 

@@ -5,8 +5,8 @@ import type {
     GroupFilterGroup,
 } from '../settings';
 
-function normalizeFilter(value: unknown, depth = 0): GroupFilter | null {
-    if (typeof value !== 'object' || value === null || Array.isArray(value) || depth > 16)
+function normalizeFilter(value: unknown): GroupFilter | null {
+    if (typeof value !== 'object' || value === null || Array.isArray(value))
         return null;
     const item = value as Record<string, unknown>;
     const exclude = item.exclude === true ? { exclude: true } : {};
@@ -14,7 +14,7 @@ function normalizeFilter(value: unknown, depth = 0): GroupFilter | null {
         const operator = item.operator === 'or' ? 'or' : 'and';
         const conditions = Array.isArray(item.conditions)
             ? item.conditions
-                  .map((condition) => normalizeFilter(condition, depth + 1))
+                  .map((condition) => normalizeFilter(condition))
                   .filter((condition): condition is GroupFilter => condition !== null)
             : [];
         return { type: 'group', operator, conditions, ...exclude };

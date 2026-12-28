@@ -13,7 +13,9 @@ The note tree context menu can export selected notes as a ZIP archive. Exports i
 
 Orphans is a default group that matches orphaned notes. You can rename, reorder, disable, delete, or change its conditions like any other group. Orphaned notes do not appear in the vault tree, even if the Orphans group is disabled or deleted.
 
-Choose **Include** or **Exclude** for each condition or nested condition group. Exclude matches notes that do not meet that condition. Conditions are combined using **Match all** or **Match any**, so use **Match all** when every exclusion must apply.
+Choose a condition type, operator, and value, such as **Folder → is in → Work**. Use **Matches → All** or **Matches → Any** to combine conditions, and add condition groups for nested logic. Use **Does not match** to invert an entire group, including the outermost filter. A negated condition matches notes that do not meet that condition; with **Any**, it is an alternative, not a global exclusion.
+
+An empty condition group matches all notes with **Matches** and no notes with **Does not match**. Folder conditions include subfolders, except that **Vault root** matches only notes directly in the root. Tag conditions include nested tags. Empty property keys and values are still used in matching. Group and icon-rule counts show direct filter matches; group counts do not include extra children added by **Include children of matched notes**. Icon-rule counts do not account for rule precedence.
 
 This sample plugin demonstrates some of the basic functionality the plugin API can do.
 

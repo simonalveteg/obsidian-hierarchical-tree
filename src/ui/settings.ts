@@ -1,6 +1,7 @@
 import {
     FuzzySuggestModal,
     getAllTags,
+    Notice,
     Plugin,
     PluginSettingTab,
     Setting,
@@ -19,6 +20,7 @@ import { matchesGroupFilter } from '../core/groupFilters';
 import { buildParentIndex, findOrphanPaths } from '../core/notes';
 import { isNoteHidden } from '../core/exclusions';
 import { IconModal } from './IconModal';
+import { FilterEditor } from './filterEditor';
 import { NoteTreeView, VIEW_TYPE_NOTE_TREE } from './view';
 
 function describeFilter(filter: GroupFilterGroup | GroupFilterCondition): string {
@@ -39,12 +41,22 @@ function describeFilter(filter: GroupFilterGroup | GroupFilterCondition): string
     return filter.exclude ? `not ${description || 'all notes'}` : description;
 }
 
+function usesOrphanCondition(filter: GroupFilterGroup): boolean {
+    return filter.conditions.some((condition) =>
+        condition.type === 'orphan' ||
+        (condition.type === 'group' && usesOrphanCondition(condition)),
+    );
+}
+
 class ValuePickerModal extends FuzzySuggestModal<string> {
+    private chosen = false;
+
     constructor(
         app: App,
         placeholder: string,
         values: string[],
         private readonly onChoose: (value: string) => void,
+        private readonly onCancel?: () => void,
     ) {
         super(app);
         this.values = values;
@@ -62,13 +74,23 @@ class ValuePickerModal extends FuzzySuggestModal<string> {
     }
 
     onChooseItem(value: string): void {
+        this.chosen = true;
         this.onChoose(value);
+    }
+
+    onClose(): void {
+        super.onClose();
+        if (!this.chosen) this.onCancel?.();
     }
 }
 
 export class NoteHierarchySettingTab extends PluginSettingTab {
     private customGroupsContainer: HTMLElement | null = null;
     private readonly collapsedGroups = new Set<string>();
+    private readonly filterEditor: FilterEditor;
+    private saveQueue: Promise<void> = Promise.resolve();
+    private filterInputTimer: number | undefined;
+    private readonly pendingFilterChanges = new Set<() => void>();
 
     constructor(
         app: App,
@@ -78,6 +100,12 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
         private readonly pluginId: string,
     ) {
         super(app, plugin);
+        this.filterEditor = new FilterEditor(
+            () => this.saveAndRefresh(),
+            (onChange) => this.scheduleFilterInputSave(onChange),
+            (onChoose, onCancel) => this.chooseGroupFolder(onChoose, onCancel),
+            (onChoose, onCancel) => this.chooseGroupTag(onChoose, onCancel),
+        );
     }
 
     display(): void {}
@@ -115,7 +143,8 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             filter: { type: 'group' as const, operator: 'and' as const, conditions: [] },
         };
         this.plugin.settings.customGroups.push(group);
-        void this.saveAndRefresh().then(() => {
+        void this.saveAndRefresh().then((saved) => {
+            if (!saved) return;
             this.updateDefinitions();
             this.openGroup(group.id);
         });
@@ -219,7 +248,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                     enabled: true,
                     filter: { type: 'group', operator: 'and', conditions: [] },
                 });
-                void this.saveAndRefresh().then(() => this.updateDefinitions());
+                void this.saveAndUpdateDefinitions();
             });
 
         const list = container.createDiv({ cls: 'note-hierarchy-custom-groups-list' });
@@ -242,7 +271,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                 button.addEventListener('click', () => {
                     const [moved] = rules.splice(index, 1);
                     if (moved) rules.splice(target, 0, moved);
-                    void this.saveAndRefresh().then(() => this.updateDefinitions());
+                    void this.saveAndUpdateDefinitions();
                 });
             }
 
@@ -267,16 +296,17 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             iconButton.addEventListener('click', () =>
                 IconModal.choose(this.app, rule.icon, (icon) => {
                     rule.icon = icon;
-                    void this.saveAndRefresh().then(() => this.updateDefinitions());
+                    void this.saveAndUpdateDefinitions();
                 }),
             );
 
-            const count = files
-                .filter((file) => matchesGroupFilter(file, this.app, rule.filter, orphanPaths)).length;
-            header.createSpan({
-                cls: 'note-hierarchy-icon-rule-count',
-                text: `${count} ${count === 1 ? 'note' : 'notes'}`,
-            });
+            const count = header.createSpan({ cls: 'note-hierarchy-icon-rule-count' });
+            const updateCount = (candidateFiles: TFile[], orphans: ReadonlySet<string>) => {
+                const matches = candidateFiles.filter((file) =>
+                    matchesGroupFilter(file, this.app, rule.filter, orphans)).length;
+                count.setText(`${matches} direct ${matches === 1 ? 'match' : 'matches'}`);
+            };
+            updateCount(files, orphanPaths);
 
             const deleteButton = header.createEl('button', {
                 cls: 'clickable-icon note-hierarchy-group-delete',
@@ -285,13 +315,17 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             setIcon(deleteButton, 'trash');
             deleteButton.addEventListener('click', () => {
                 this.plugin.settings.iconRules = rules.filter((r) => r.id !== rule.id);
-                void this.saveAndRefresh().then(() => this.updateDefinitions());
+                void this.saveAndUpdateDefinitions();
             });
 
             const body = card.createDiv({ cls: 'note-hierarchy-group-body' });
-            this.renderFilterGroup(
+            this.filterEditor.render(
                 body.createDiv({ cls: 'note-hierarchy-group-filter' }),
                 rule.filter,
+                () => {
+                    const currentFiles = this.app.vault.getMarkdownFiles();
+                    updateCount(currentFiles, this.orphanPaths(currentFiles));
+                },
             );
         });
     }
@@ -361,7 +395,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             button.addEventListener('click', () => {
                 const [moved] = groups.splice(index, 1);
                 if (moved) groups.splice(target, 0, moved);
-                void this.saveAndRefresh().then(() => this.updateDefinitions());
+                void this.saveAndUpdateDefinitions();
             });
         }
 
@@ -389,7 +423,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
         iconButton.addEventListener('click', () =>
             IconModal.choose(this.app, group.icon, (icon) => {
                 group.icon = icon;
-                void this.saveAndRefresh().then(() => this.updateDefinitions());
+                void this.saveAndUpdateDefinitions();
             }),
         );
 
@@ -416,7 +450,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             this.plugin.settings.customGroups = this.plugin.settings.customGroups.filter(
                 (candidate) => candidate.id !== group.id,
             );
-            void this.saveAndRefresh().then(() => this.updateDefinitions());
+            void this.saveAndUpdateDefinitions();
         });
 
         group.filter ??= {
@@ -452,7 +486,16 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
         applyCollapsed();
 
         const filterSection = body.createDiv({ cls: 'note-hierarchy-group-filter' });
-        this.renderFilterGroup(filterSection, filter);
+        const count = filterSection.createSpan({
+            cls: 'note-hierarchy-filter-count',
+            attr: { 'aria-live': 'polite' },
+        });
+        const updateCount = () => {
+            const matches = this.countGroupMatches(group, filter);
+            count.setText(`${matches} direct ${matches === 1 ? 'match' : 'matches'}`);
+        };
+        updateCount();
+        this.filterEditor.render(filterSection, filter, updateCount, count);
 
         const options = body.createEl('details', { cls: 'note-hierarchy-group-advanced' });
         options.createEl('summary', { text: 'Options' });
@@ -464,6 +507,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             .addToggle((toggle) =>
                 toggle.setValue(group.ignoreGlobalFilters ?? false).onChange((ignore) => {
                     group.ignoreGlobalFilters = ignore;
+                    updateCount();
                     void this.saveAndRefresh();
                 }),
             );
@@ -481,6 +525,16 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
     }
 
     private summarizeGroup(group: CustomGroupSettings, filter: GroupFilterGroup): string {
+        const count = this.countGroupMatches(group, filter);
+        const conditions = describeFilter(filter);
+        return [
+            group.label || 'Untitled',
+            conditions || 'all notes',
+            `${count} direct ${count === 1 ? 'match' : 'matches'}`,
+        ].join(' · ');
+    }
+
+    private countGroupMatches(group: CustomGroupSettings, filter: GroupFilterGroup): number {
         const allFiles = this.app.vault.getMarkdownFiles();
         const files = group.ignoreGlobalFilters ? allFiles : allFiles.filter((file) =>
             !isNoteHidden(
@@ -492,18 +546,14 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                 this.plugin.settings.excludedTags,
             ),
         );
-        const orphanPaths = findOrphanPaths(
-            files,
-            buildParentIndex(this.app, allFiles, this.plugin.settings.parentKey),
-        );
-        const count = files
+        const orphanPaths = usesOrphanCondition(filter)
+            ? findOrphanPaths(
+                  files,
+                  buildParentIndex(this.app, allFiles, this.plugin.settings.parentKey),
+              )
+            : new Set<string>();
+        return files
             .filter((file) => matchesGroupFilter(file, this.app, filter, orphanPaths)).length;
-        const conditions = describeFilter(filter);
-        return [
-            group.label || 'Untitled',
-            conditions || 'all notes',
-            `${count} ${count === 1 ? 'note' : 'notes'}`,
-        ].join(' · ');
     }
 
     private orphanPaths(files: TFile[]): Set<string> {
@@ -513,274 +563,33 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
         );
     }
 
-    private renderFilterGroup(
-        container: HTMLElement,
-        filter: GroupFilterGroup,
-        nested = false,
-        onRemove?: () => void,
-    ): void {
-        const groupEl = container.createDiv({
-            cls: nested
-                ? 'note-hierarchy-filter-group is-nested'
-                : 'note-hierarchy-filter-group',
-        });
-        const toolbar = groupEl.createDiv({ cls: 'note-hierarchy-filter-toolbar' });
-        if (nested) {
-            this.renderFilterPolarity(toolbar, filter);
-            toolbar.createSpan({
-                cls: 'note-hierarchy-filter-group-label',
-                text: 'Group',
-            });
-        }
-        const logicChoices: HTMLButtonElement[] = [];
-        if (filter.conditions.length >= 2) {
-        const logic = toolbar.createDiv({
-            cls: 'note-hierarchy-filter-logic',
-            attr: { role: 'group', 'aria-label': 'How conditions are combined' },
-        });
-        logic.createSpan({ text: 'Match' });
-        for (const [operator, label] of [
-            ['and', 'all'],
-            ['or', 'any'],
-        ] as const) {
-            const choice = logic.createEl('button', {
-                cls: 'note-hierarchy-filter-logic-choice',
-                text: label,
-                attr: { type: 'button', 'aria-pressed': String(filter.operator === operator) },
-            });
-            logicChoices.push(choice);
-            choice.addEventListener('click', () => {
-                filter.operator = operator;
-                for (const [index, candidate] of logicChoices.entries())
-                    candidate.setAttribute(
-                        'aria-pressed',
-                        String((index === 0 ? 'and' : 'or') === operator),
-                    );
-                void this.saveAndRefresh();
-            });
-        }
-        logic.createSpan({ text: 'of the conditions' });
-        }
-
-        if (filter.operator === 'or' && filter.conditions.some((condition) => condition.exclude))
-            toolbar.createSpan({
-                cls: 'note-hierarchy-filter-empty',
-                text: 'An exclusion matches notes that do not meet that condition.',
-            });
-
-        if (onRemove) {
-            const remove = toolbar.createEl('button', {
-                cls: 'clickable-icon note-hierarchy-filter-remove',
-                attr: {
-                    type: 'button',
-                    'aria-label': 'Remove condition group',
-                },
-            });
-            setIcon(remove, 'trash');
-            remove.addEventListener('click', onRemove);
-        }
-
-        if (filter.conditions.length === 0) {
-            groupEl.createDiv({
-                cls: 'note-hierarchy-filter-empty',
-                text: nested ? 'No conditions yet' : 'All notes match until conditions are added.',
-            });
-        }
-
-        for (const [index, condition] of filter.conditions.entries()) {
-            if (condition.type === 'group') {
-                this.renderFilterGroup(groupEl, condition, true, () => {
-                    filter.conditions.splice(index, 1);
-                    void this.saveAndRefresh().then(() => this.updateDefinitions());
-                });
-            } else {
-                this.renderFilterCondition(groupEl, filter, condition, index);
-            }
-        }
-
-        const addRow = groupEl.createDiv({ cls: 'note-hierarchy-filter-add-row' });
-        const addButton = addRow.createEl('button', {
-            cls: 'note-hierarchy-filter-add',
-            text: 'Add condition',
-            attr: { type: 'button' },
-        });
-        addButton.addEventListener('click', () => {
-            addButton.remove();
-            const selector = addRow.createEl('select', {
-                cls: 'dropdown note-hierarchy-filter-new-type',
-                attr: { 'aria-label': 'Choose what to match' },
-            });
-            selector.createEl('option', { value: '', text: 'Choose what to match...' });
-            selector.createEl('option', { value: 'folder', text: 'Folder' });
-            selector.createEl('option', { value: 'tag', text: 'Tag' });
-            selector.createEl('option', { value: 'orphan', text: 'Orphaned note' });
-            selector.createEl('option', { value: 'property', text: 'Frontmatter property' });
-            selector.createEl('option', { value: 'group', text: 'Condition group' });
-            selector.focus();
-            selector.addEventListener('change', () => {
-                const append = (condition: GroupFilterCondition | GroupFilterGroup) => {
-                    filter.conditions.push(condition);
-                    void this.saveAndRefresh().then(() => this.updateDefinitions());
-                };
-                if (selector.value === 'folder')
-                    this.chooseGroupFolder((path) => append({ type: 'folder', path }));
-                else if (selector.value === 'tag')
-                    this.chooseGroupTag((tag) => append({ type: 'tag', tag }));
-                else if (selector.value === 'property')
-                    append({ type: 'property', key: '', operator: 'exists' });
-                else if (selector.value === 'orphan')
-                    append({ type: 'orphan' });
-                else if (selector.value === 'group')
-                    append({ type: 'group', operator: 'and', conditions: [] });
-                else {
-                    selector.remove();
-                    addRow.append(addButton);
-                }
-            });
-        });
-    }
-
-    private renderFilterCondition(
-        container: HTMLElement,
-        filter: GroupFilterGroup,
-        condition: GroupFilterCondition,
-        index: number,
-    ): void {
-        const row = container.createDiv({ cls: 'note-hierarchy-filter-condition' });
-        row.classList.toggle('is-property', condition.type === 'property');
-        this.renderFilterPolarity(row, condition);
-        row.createSpan({
-            cls: 'note-hierarchy-filter-kind',
-            text:
-                condition.type === 'folder'
-                    ? 'Folder'
-                    : condition.type === 'tag'
-                      ? 'Tag'
-                      : condition.type === 'orphan'
-                        ? 'Note'
-                      : 'Property',
-        });
-
-        if (condition.type === 'orphan') {
-            row.createSpan({ text: 'Orphaned note' });
-        } else if (condition.type === 'folder' || condition.type === 'tag') {
-            const value = row.createEl('button', {
-                cls: 'note-hierarchy-filter-value',
-                text:
-                    condition.type === 'folder'
-                        ? condition.path || 'Vault root'
-                        : condition.tag,
-                attr: { type: 'button' },
-            });
-            value.addEventListener('click', () => {
-                const update = (selection: string) => {
-                    if (condition.type === 'folder') condition.path = selection;
-                    else condition.tag = selection;
-                    void this.saveAndRefresh().then(() => this.updateDefinitions());
-                };
-                if (condition.type === 'folder') this.chooseGroupFolder(update);
-                else this.chooseGroupTag(update);
-            });
-        } else {
-            const key = row.createEl('input', {
-                type: 'text',
-                cls: 'setting-input note-hierarchy-filter-key',
-                value: condition.key,
-                attr: { placeholder: 'Property key', 'aria-label': 'Property key' },
-            });
-            key.addEventListener('input', () => {
-                condition.key = key.value;
-                void this.saveAndRefresh();
-            });
-
-            const operator = row.createEl('select', {
-                cls: 'dropdown note-hierarchy-filter-property-operator',
-                attr: { 'aria-label': 'Property operator' },
-            });
-            for (const [value, label] of [
-                ['exists', 'Exists'],
-                ['missing', 'Missing'],
-                ['equals', 'Equals'],
-                ['not-equals', 'Does not equal'],
-                ['contains', 'Contains'],
-            ])
-                operator.createEl('option', { value, text: label });
-            operator.value = condition.operator;
-            operator.addEventListener('change', () => {
-                condition.operator = operator.value as typeof condition.operator;
-                if (operator.value === 'exists' || operator.value === 'missing')
-                    delete condition.value;
-                else condition.value ??= '';
-                void this.saveAndRefresh().then(() => this.updateDefinitions());
-            });
-
-            if (condition.operator !== 'exists' && condition.operator !== 'missing') {
-                const value = row.createEl('input', {
-                    type: 'text',
-                    cls: 'setting-input note-hierarchy-filter-property-value',
-                    value: condition.value ?? '',
-                    attr: { placeholder: 'Value', 'aria-label': 'Property value' },
-                });
-                value.addEventListener('input', () => {
-                    condition.value = value.value;
-                    void this.saveAndRefresh();
-                });
-            }
-        }
-
-        const remove = row.createEl('button', {
-            cls: 'clickable-icon note-hierarchy-filter-remove',
-            attr: {
-                type: 'button',
-                'aria-label': 'Remove condition',
-            },
-        });
-        setIcon(remove, 'x');
-        remove.addEventListener('click', () => {
-            filter.conditions.splice(index, 1);
-            void this.saveAndRefresh().then(() => this.updateDefinitions());
-        });
-    }
-
-    private renderFilterPolarity(
-        container: HTMLElement,
-        filter: GroupFilterCondition | GroupFilterGroup,
-    ): void {
-        const selector = container.createEl('select', {
-            cls: 'dropdown note-hierarchy-filter-polarity',
-            attr: { 'aria-label': 'Include or exclude matches' },
-        });
-        selector.createEl('option', { value: 'include', text: 'Include' });
-        selector.createEl('option', { value: 'exclude', text: 'Exclude' });
-        selector.value = filter.exclude ? 'exclude' : 'include';
-        selector.addEventListener('change', () => {
-            if (selector.value === 'exclude') filter.exclude = true;
-            else delete filter.exclude;
-            void this.saveAndRefresh().then(() => this.updateDefinitions());
-        });
-    }
-
-    private chooseGroupFolder(onChoose: (path: string) => void): void {
+    private chooseGroupFolder(onChoose: (path: string) => void, onCancel?: () => void): void {
         const folders = this.app.vault
             .getAllLoadedFiles()
             .filter((file): file is TFolder => file instanceof TFolder)
             .map((folder) => folder.path)
             .concat('')
             .sort((left, right) => left.localeCompare(right));
-        new ValuePickerModal(this.app, 'Choose a folder', folders, onChoose).open();
+        new ValuePickerModal(this.app, 'Choose a folder', folders, onChoose, onCancel).open();
     }
 
-    private chooseGroupTag(onChoose: (tag: string) => void): void {
+    private chooseGroupTag(onChoose: (tag: string) => void, onCancel?: () => void): void {
         const tags = new Set<string>();
         for (const file of this.app.vault.getMarkdownFiles()) {
             const cache = this.app.metadataCache.getFileCache(file);
             for (const tag of cache ? getAllTags(cache) ?? [] : []) tags.add(tag);
+        }
+        if (tags.size === 0) {
+            new Notice('No tags found in this vault');
+            onCancel?.();
+            return;
         }
         new ValuePickerModal(
             this.app,
             'Choose a tag',
             [...tags].sort((left, right) => left.localeCompare(right)),
             onChoose,
+            onCancel,
         ).open();
     }
 
@@ -866,7 +675,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             folders,
             (folder) => {
                 this.plugin.settings[key].push(folder);
-                void this.saveAndRefresh().then(() => this.updateDefinitions());
+                void this.saveAndUpdateDefinitions();
             },
         ).open();
     }
@@ -889,7 +698,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             values,
             (tag) => {
                 this.plugin.settings[key].push(tag);
-                void this.saveAndRefresh().then(() => this.updateDefinitions());
+                void this.saveAndUpdateDefinitions();
             },
         ).open();
     }
@@ -901,14 +710,39 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
         this.plugin.settings[key] = this.plugin.settings[key].filter(
             (item) => item !== value,
         );
-        await this.saveAndRefresh();
-        this.updateDefinitions();
+        await this.saveAndUpdateDefinitions();
     }
 
-    private async saveAndRefresh(): Promise<void> {
-        await this.plugin.saveData(this.plugin.settings);
+    private scheduleFilterInputSave(onFilterChange?: () => void): void {
+        if (onFilterChange) this.pendingFilterChanges.add(onFilterChange);
+        window.clearTimeout(this.filterInputTimer);
+        this.filterInputTimer = window.setTimeout(() => {
+            this.filterInputTimer = undefined;
+            for (const update of this.pendingFilterChanges) update();
+            this.pendingFilterChanges.clear();
+            void this.saveAndRefresh();
+        }, 200);
+    }
+
+    private async saveAndUpdateDefinitions(): Promise<void> {
+        if (await this.saveAndRefresh()) this.updateDefinitions();
+    }
+
+    private async saveAndRefresh(): Promise<boolean> {
+        const snapshot = structuredClone(this.plugin.settings);
+        const save = this.saveQueue.then(() => this.plugin.saveData(snapshot)).then(
+            () => true,
+            (error: unknown) => {
+                console.error('Could not save hierarchical notes settings', error);
+                new Notice('Could not save hierarchical notes settings');
+                return false;
+            },
+        );
+        this.saveQueue = save.then(() => undefined);
+        if (!await save) return false;
         for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_NOTE_TREE))
             if (leaf.view instanceof NoteTreeView)
                 leaf.view.refreshFromSettings();
+        return true;
     }
 }
