@@ -16,6 +16,7 @@ export type TreeNode =
           file: TFile;
           children: TreeNode[];
           icon: string | null;
+          pinned: boolean;
       };
 
 export function nodeLabel(node: TreeNode): string {
@@ -40,9 +41,13 @@ function buildForest(
     splitOrphans: boolean,
     rootKey: string,
     icons: Map<string, string | null>,
+    pinnedPaths: ReadonlySet<string>,
     forcedRootPaths: ReadonlySet<string> = new Set(),
 ): { nodes: TreeNode[]; orphans: TreeNode[] } {
-    const sorted = [...files].sort(compare);
+    const comparePinned = (a: TFile, b: TFile) =>
+        Number(pinnedPaths.has(b.path)) - Number(pinnedPaths.has(a.path)) ||
+        compare(a, b);
+    const sorted = [...files].sort(comparePinned);
     const included = new Set(sorted.map((file) => file.path));
     const childrenByParent = new Map<string, TFile[]>();
     const roots: TFile[] = [];
@@ -75,6 +80,7 @@ function buildForest(
             file,
             children,
             icon: icons.get(file.path) ?? null,
+            pinned: pinnedPaths.has(file.path),
         };
     };
 
@@ -88,6 +94,8 @@ function buildForest(
     }
     for (const file of sorted)
         if (!visited.has(file.path)) nodes.push(buildNode(file, rootKey));
+    if (pinnedPaths.size > 0)
+        nodes.sort((a, b) => comparePinned(nodeFile(a)!, nodeFile(b)!));
     return { nodes, orphans };
 }
 
@@ -97,6 +105,7 @@ function buildShortcutsRoot(
     allFiles: TFile[],
     parentIndex: ParentIndex,
     icons: Map<string, string | null>,
+    pinnedPaths: ReadonlySet<string>,
 ): TreeNode {
     const filesByPath = new Map(allFiles.map((file) => [file.path, file]));
     const roots = new Set(shortcutPaths.filter((path) => filesByPath.has(path)));
@@ -126,6 +135,7 @@ function buildShortcutsRoot(
         false,
         `group:${shortcuts.id}`,
         icons,
+        pinnedPaths,
         roots,
     );
     return {
@@ -146,6 +156,7 @@ export function buildRoots(
     allFiles: TFile[] = files,
 ): TreeNode[] {
     const { shortcuts, vault, custom } = groups;
+    const pinnedPaths = new Set(groups.pinnedPaths);
     const roots: TreeNode[] = [];
     if (shortcuts)
         roots.push(
@@ -155,6 +166,7 @@ export function buildRoots(
                 allFiles,
                 parentIndex,
                 icons,
+                pinnedPaths,
             ),
         );
     const main = buildForest(
@@ -164,6 +176,7 @@ export function buildRoots(
         true,
         `group:${vault.id}`,
         icons,
+        pinnedPaths,
     );
     const visibleOrphanPaths = new Set(main.orphans.map((node) => nodeFile(node)!.path));
     const allOrphanPaths = allFiles === files
@@ -211,6 +224,7 @@ export function buildRoots(
             false,
             `group:${group.id}`,
             icons,
+            pinnedPaths,
         );
         roots.push({
             kind: 'group',

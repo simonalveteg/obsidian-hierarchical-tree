@@ -1,4 +1,4 @@
-import { Plugin, WorkspaceLeaf } from 'obsidian';
+import { Notice, Plugin, WorkspaceLeaf } from 'obsidian';
 import { NoteTreeView, VIEW_TYPE_NOTE_TREE } from './ui/view';
 import {
     DEFAULT_SETTINGS,
@@ -108,6 +108,14 @@ export default class NoteHierarchy extends Plugin {
                       ),
                   )]
                 : DEFAULT_SETTINGS.shortcuts,
+            pinnedNotes: Array.isArray(saved?.pinnedNotes)
+                ? [...new Set(
+                      saved.pinnedNotes.filter(
+                          (path): path is string =>
+                              typeof path === 'string' && path.length > 0,
+                      ),
+                  )]
+                : DEFAULT_SETTINGS.pinnedNotes,
             showShortcuts: saved?.showShortcuts !== false,
             createdDateProperty: typeof saved?.createdDateProperty === 'string'
                 ? saved.createdDateProperty.trim()
@@ -150,6 +158,23 @@ export default class NoteHierarchy extends Plugin {
             iconRules: normalizeIconRules(saved?.iconRules),
         };
         if (saved && isLegacy) await this.saveData(this.settings);
+
+        this.registerEvent(
+            this.app.vault.on('rename', (file, oldPath) => {
+                const previous = this.settings.pinnedNotes;
+                const next = previous.map((path) =>
+                    path === oldPath || path.startsWith(`${oldPath}/`)
+                        ? `${file.path}${path.slice(oldPath.length)}`
+                        : path,
+                );
+                if (!next.some((path, index) => path !== previous[index])) return;
+                this.settings.pinnedNotes = [...new Set(next)];
+                void this.saveData(this.settings).catch((error: unknown) => {
+                    console.error('Could not save hierarchical notes pins', error);
+                    new Notice('Could not save hierarchical notes pins');
+                });
+            }),
+        );
 
         const settingsTab = new NoteHierarchySettingTab(
             this.app,

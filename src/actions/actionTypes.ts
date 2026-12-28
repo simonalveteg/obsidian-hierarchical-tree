@@ -9,6 +9,7 @@ export enum MenuAction {
     ManageIcon = 'manage-icon',
     ChangeSort = 'change-sort',
     ToggleShortcut = 'toggle-shortcut',
+    TogglePin = 'toggle-pin',
     DeleteNote = 'delete-note',
     ShareNote = 'share-note',
     CopyPath = 'copy-path',
@@ -45,6 +46,10 @@ export type UiEnv = {
     copyPath?(file: TFile, absolute: boolean): Promise<void>;
     sortMenuItems?(groupId: string): ActionMenuItem[];
     shortcuts?: {
+        has(file: TFile): boolean;
+        set(files: TFile[], add: boolean): Promise<void>;
+    };
+    pins?: {
         has(file: TFile): boolean;
         set(files: TFile[], add: boolean): Promise<void>;
     };

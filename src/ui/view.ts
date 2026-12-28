@@ -243,6 +243,11 @@ export class NoteTreeView extends ItemView {
                         showSortMenu: (id) =>
                             showGroupSortMenu(event, id, this.sortControls),
                         openGroupSettings: (id) => this.openGroupSettings(id),
+                        pins: {
+                            has: (file) =>
+                                this.settings.pinnedNotes.includes(file.path),
+                            set: (files, add) => this.setPins(files, add),
+                        },
                         ...(this.groups.shortcuts && {
                             shortcuts: {
                                 has: (file: TFile) =>
@@ -605,6 +610,25 @@ export class NoteTreeView extends ItemView {
             this.scheduleSearch();
             console.error('Could not save hierarchical notes shortcuts', error);
             new Notice('Could not save hierarchical notes shortcuts');
+        }
+    }
+
+    private async setPins(files: TFile[], add: boolean): Promise<void> {
+        const previous = this.settings.pinnedNotes;
+        const paths = new Set(files.map((file) => file.path));
+        this.settings.pinnedNotes = add
+            ? [...new Set([...previous, ...paths])]
+            : previous.filter((path) => !paths.has(path));
+        this.refreshTrees();
+        this.scheduleSearch();
+        try {
+            await this.saveSettings();
+        } catch (error) {
+            this.settings.pinnedNotes = previous;
+            this.refreshTrees();
+            this.scheduleSearch();
+            console.error('Could not save hierarchical notes pins', error);
+            new Notice('Could not save hierarchical notes pins');
         }
     }
 

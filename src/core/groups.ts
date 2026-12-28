@@ -21,6 +21,7 @@ export class TreeGroup {
 export interface GroupSet {
     shortcuts: TreeGroup | null;
     shortcutPaths: string[];
+    pinnedPaths: string[];
     vault: TreeGroup;
     custom: TreeGroup[];
 }
@@ -71,6 +72,9 @@ export function createGroups(
             : null,
         get shortcutPaths() {
             return settings.shortcuts;
+        },
+        get pinnedPaths() {
+            return settings.pinnedNotes;
         },
         vault: new TreeGroup(
             'vault',

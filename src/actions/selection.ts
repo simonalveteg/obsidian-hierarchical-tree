@@ -4,6 +4,7 @@ import { manageIconAction } from './manageIcon';
 import { reparentNotesAction } from './reparent';
 import { changeSortAction } from './sort';
 import { toggleShortcutAction } from './shortcuts';
+import { togglePinAction } from './pins';
 import {
     copyPathAction,
     deleteNoteAction,
@@ -36,6 +37,7 @@ const ACTIONS: RegisteredAction[] = [
     { id: MenuAction.ManageIcon, definition: manageIconAction },
     { id: MenuAction.ChangeSort, definition: changeSortAction },
     { id: MenuAction.ToggleShortcut, definition: toggleShortcutAction },
+    { id: MenuAction.TogglePin, definition: togglePinAction },
     { id: MenuAction.ShareNote, definition: downloadZipAction },
     { id: MenuAction.CopyPath, definition: copyPathAction },
     { id: MenuAction.DeleteNote, definition: deleteNoteAction },

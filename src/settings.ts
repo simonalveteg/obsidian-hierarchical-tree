@@ -47,6 +47,7 @@ export interface IconRule {
 export interface NoteHierarchySettings {
     parentKey: string;
     shortcuts: string[];
+    pinnedNotes: string[];
     showShortcuts: boolean;
     includedFolders: string[];
     includedTags: string[];
@@ -67,6 +68,7 @@ export interface NoteHierarchySettings {
 export const DEFAULT_SETTINGS: NoteHierarchySettings = {
     parentKey: 'up',
     shortcuts: [],
+    pinnedNotes: [],
     showShortcuts: true,
     includedFolders: [],
     includedTags: [],

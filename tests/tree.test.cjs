@@ -361,6 +361,7 @@ test('a failed reparent leaves the selected occurrence unchanged', async () => {
 
 test('renders, expands, selects and searches the hierarchy', async () => {
     const first = file('First');
+    first.pinned = true;
     const second = file('Second');
     const group = {
         kind: 'group',
@@ -397,6 +398,8 @@ test('renders, expands, selects and searches the hierarchy', async () => {
     );
     assert.ok(row(first.key));
     assert.ok(row(second.key));
+    assert.ok(row(first.key).querySelector('[aria-label="Pinned"]'));
+    assert.equal(row(second.key).querySelector('[aria-label="Pinned"]'), null);
     await act(async () =>
         row(first.key).dispatchEvent(
             new window.MouseEvent('click', { bubbles: true, ctrlKey: true }),
@@ -683,6 +686,8 @@ const coreBundle = esbuild.buildSync({
             export { buildRoots } from './src/core/tree';
             export { DEFAULT_SETTINGS } from './src/settings';
             export { matchesGroupFilter, normalizeFilterGroup } from './src/core/groupFilters';
+            export { togglePinAction } from './src/actions/pins';
+            export { UiTarget } from './src/actions/actionTypes';
         `,
         resolveDir: process.cwd(),
         loader: 'ts',
@@ -699,13 +704,89 @@ new Function('require', 'module', 'exports', coreBundle.outputFiles[0].text)(
     compiledCore,
     compiledCore.exports,
 );
-const { createGroups, buildRoots, DEFAULT_SETTINGS, matchesGroupFilter, normalizeFilterGroup } = compiledCore.exports;
+const { createGroups, buildRoots, DEFAULT_SETTINGS, matchesGroupFilter, normalizeFilterGroup, togglePinAction, UiTarget } = compiledCore.exports;
 
 const makeGroupFile = (name, folder = '') => ({
     path: `${folder ? `${folder}/` : ''}${name}.md`,
     basename: name,
     parent: { path: folder },
     stat: { ctime: 0, mtime: 0 },
+});
+
+test('pinned notes sort first under every parent and at group roots', () => {
+    const parentA = makeGroupFile('Parent A');
+    const parentB = makeGroupFile('Parent B');
+    const alpha = makeGroupFile('Alpha');
+    const beta = makeGroupFile('Beta');
+    const zeta = makeGroupFile('Zeta');
+    const files = [parentA, parentB, alpha, beta, zeta];
+    const parents = new Map([
+        [alpha.path, [parentA, parentB]],
+        [beta.path, [parentA, parentB]],
+        [zeta.path, [parentA, parentB]],
+    ]);
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    settings.defaultSort = 'name-asc';
+    settings.shortcuts = [parentA.path, parentB.path];
+    settings.customGroups = [{
+        id: 'all', label: 'All', icon: null, enabled: true,
+        sort: 'name-desc',
+    }];
+    const app = {
+        vault: { getName: () => 'Vault' },
+        metadataCache: { getFileCache: () => ({}) },
+    };
+    const groups = createGroups(app, settings);
+    const build = () => buildRoots(app, files, parents, new Map(), groups);
+    const names = (nodes) => nodes.map((node) => node.file.basename);
+
+    settings.pinnedNotes = [parentB.path, beta.path, zeta.path];
+    for (const root of build()) {
+        assert.deepEqual(names(root.children), ['Parent B', 'Parent A']);
+        for (const parent of root.children) {
+            assert.deepEqual(
+                names(parent.children),
+                root.group.id === 'all' ? ['Zeta', 'Beta', 'Alpha'] : ['Beta', 'Zeta', 'Alpha'],
+            );
+            assert.deepEqual(parent.children.map((child) => child.pinned), [true, true, false]);
+        }
+        assert.equal(root.children[0].pinned, true);
+    }
+
+    settings.pinnedNotes = [];
+    const vault = build().find((root) => root.group.id === 'vault');
+    assert.deepEqual(names(vault.children), ['Parent A', 'Parent B']);
+    assert.deepEqual(names(vault.children[0].children), ['Alpha', 'Beta', 'Zeta']);
+});
+
+test('pin action supports single and mixed selections independently of shortcuts', async () => {
+    const a = makeGroupFile('A');
+    const b = makeGroupFile('B');
+    const pins = new Set([a.path]);
+    const calls = [];
+    const env = {
+        ui: {
+            pins: {
+                has: (file) => pins.has(file.path),
+                set: async (files, add) => {
+                    calls.push([files.map((file) => file.path), add]);
+                    for (const file of files) {
+                        if (add) pins.add(file.path);
+                        else pins.delete(file.path);
+                    }
+                },
+            },
+        },
+    };
+    const selection = { kind: UiTarget.Notes, notes: [{ file: a }, { file: b }] };
+    assert.equal(togglePinAction.applies(selection, env), true);
+    assert.equal(togglePinAction.title(selection, env), 'Pin note');
+    await togglePinAction.run(selection, env);
+    assert.equal(togglePinAction.title(selection, env), 'Unpin note');
+    await togglePinAction.run(selection, env);
+    assert.deepEqual(calls, [[[a.path, b.path], true], [[a.path, b.path], false]]);
+    assert.equal(togglePinAction.applies({ kind: UiTarget.Group }, env), false);
+    assert.equal(togglePinAction.title({ kind: UiTarget.Note, note: { file: a } }, env), 'Pin note');
 });
 
 test('orphan conditions filter only orphaned notes after separating the vault tree', () => {
@@ -975,13 +1056,21 @@ test('legacy orphan settings migrate once and retain their filters and sort', as
     let saved = {
         builtinGroups: { vault: {}, orphans: { sort: 'name-asc', filter } },
         customGroups: [{ id: 'orphans', label: 'Existing', icon: null, enabled: true }],
+        pinnedNotes: ['Work/A.md', 'Work/A.md', '', 42, 'Workplace/B.md'],
     };
     let saves = 0;
     class Plugin {
-        constructor() { this.app = {}; this.manifest = { id: 'test' }; }
+        constructor() {
+            this.app = { vault: { on: (event, callback) => {
+                if (event === 'rename') this.onRename = callback;
+                return {};
+            } } };
+            this.manifest = { id: 'test' };
+        }
         async loadData() { return structuredClone(saved); }
         async saveData(data) { saved = structuredClone(data); saves++; }
         addSettingTab() {}
+        registerEvent() {}
         registerView() {}
         addCommand() {}
     }
@@ -1004,11 +1093,19 @@ test('legacy orphan settings migrate once and retain their filters and sort', as
     assert.equal(saved.customGroups[0].sort, 'name-asc');
     assert.deepEqual(saved.customGroups[0].filter.conditions, [{ type: 'orphan' }, filter]);
     assert.equal(saved.customGroups[1].label, 'Existing');
+    assert.deepEqual(saved.pinnedNotes, ['Work/A.md', 'Workplace/B.md']);
     saved.customGroups.splice(0, 1);
     const reloaded = new module.exports.default();
     await reloaded.onload();
     assert.equal(saves, 1);
     assert.deepEqual(reloaded.settings.customGroups.map((group) => group.id), ['orphans']);
+    reloaded.onRename({ path: 'Projects' }, 'Work');
+    assert.deepEqual(saved.pinnedNotes, ['Projects/A.md', 'Workplace/B.md']);
+    reloaded.onRename({ path: 'Projects/Renamed.md' }, 'Projects/A.md');
+    assert.deepEqual(saved.pinnedNotes, ['Projects/Renamed.md', 'Workplace/B.md']);
+    const restored = new module.exports.default();
+    await restored.onload();
+    assert.deepEqual(restored.settings.pinnedNotes, ['Projects/Renamed.md', 'Workplace/B.md']);
 });
 
 test('Groups settings contain Orphans and persist exclusion choices', async () => {

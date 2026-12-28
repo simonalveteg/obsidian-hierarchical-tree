@@ -505,6 +505,11 @@ function TreeRow({
                 >
                     {nodeLabel(node)}
                 </span>
+                {node.kind === 'file' && node.pinned && (
+                    <span title="Pinned" aria-label="Pinned">
+                        <Icon name="pin" className="note-tree-icon" />
+                    </span>
+                )}
                 <span className="note-tree-count" aria-hidden="true">
                     {entry.children.length || ''}
                 </span>
