@@ -1,7 +1,7 @@
 {
-    "name": "obsidian-sample-plugin",
+    "name": "hierarchical-notes",
     "version": "1.0.0",
-    "description": "This is a sample plugin for Obsidian (https://obsidian.md)",
+    "description": "Creates a hierarchical view of your notes.",
     "main": "main.js",
     "type": "module",
     "scripts": {
@@ -14,7 +14,7 @@
         "format:check": "prettier --check \"src/**/*.{ts,tsx}\" styles.css"
     },
     "keywords": [],
-    "license": "0-BSD",
+    "license": "0BSD",
     "devDependencies": {
         "@eslint/js": "^9.39.4",
         "@types/node": "^22.15.17",

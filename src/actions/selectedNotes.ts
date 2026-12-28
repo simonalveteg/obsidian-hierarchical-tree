@@ -6,7 +6,6 @@ export function getSelectedSubtreeFiles(
     roots: TFile[],
     env: Env,
 ): TFile[] {
-    const selectedPaths = new Set(roots.map((file) => file.path));
     const files = new Map(roots.map((file) => [file.path, file]));
 
     for (const file of env.app.vault.getMarkdownFiles()) {

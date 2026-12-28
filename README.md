@@ -1,6 +1,6 @@
 # Hierarchical Notes
 
-This plugin is a unholy amalgamation of [gr0grig/obsidian-virt-folder](https://github.com/gr0grig/obsidian-virt-folder) and [johansan/notebook-navigator](https://github.com/johansan/notebook-navigator). Your notes are displayed in a hierarchical tree using a frontmatter property to define parent-child relations. Your notes essentially function as "virtual folders", where each note can have multiple parent notes and appear to be in multiple "folders" at once. 
+This plugin is an unholy amalgamation of [gr0grig/obsidian-virt-folder](https://github.com/gr0grig/obsidian-virt-folder) and [johansan/notebook-navigator](https://github.com/johansan/notebook-navigator). Your notes are displayed in a hierarchical tree using a frontmatter property to define parent-child relations. Your notes essentially function as "virtual folders", where each note can have multiple parent notes and appear to be in multiple "folders" at once. 
 
 If you create a new note as a child of an existing note, it will be placed into the same folder. If you change which parent a note has to a parent in another folder, the plugin will ask if you want to move the note into that folder. This way you keep some control of where your notes are located on the disk.
 

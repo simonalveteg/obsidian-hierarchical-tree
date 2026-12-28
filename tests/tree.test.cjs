@@ -1349,10 +1349,13 @@ test('legacy orphan settings migrate once and retain their filters and sort', as
     let saves = 0;
     class Plugin {
         constructor() {
-            this.app = { vault: { on: (event, callback) => {
-                if (event === 'rename') this.onRename = callback;
-                return {};
-            } } };
+            this.app = {
+                vault: { on: (event, callback) => {
+                    if (event === 'rename') this.onRename = callback;
+                    return {};
+                } },
+                workspace: { onLayoutReady() {} },
+            };
             this.manifest = { id: 'test' };
         }
         async loadData() { return structuredClone(saved); }
