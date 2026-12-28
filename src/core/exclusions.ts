@@ -26,24 +26,29 @@ export function isNoteHidden(
     excludedTags: string[],
 ): boolean {
     const folderPath = file.parent?.path ?? '';
-    const cache = app.metadataCache.getFileCache(file);
-    const tags = (cache ? getAllTags(cache) ?? [] : [])
-        .map(normalizeTag)
-        .filter(Boolean);
-    const normalizedIncludedTags = includedTags.map(normalizeTag).filter(Boolean);
-    const normalizedExcludedTags = excludedTags.map(normalizeTag).filter(Boolean);
-
     if (excludedFolders.some((folder) => matchesFolder(folderPath, folder)))
-        return true;
-    if (
-        tags.some((tag) =>
-            normalizedExcludedTags.some((excluded) => matchesTag(tag, excluded)),
-        )
-    )
         return true;
     if (
         includedFolders.length > 0 &&
         !includedFolders.some((folder) => matchesFolder(folderPath, folder))
+    )
+        return true;
+
+    if (includedTags.length === 0 && excludedTags.length === 0)
+        return false;
+    const normalizedIncludedTags = includedTags.map(normalizeTag).filter(Boolean);
+    const normalizedExcludedTags = excludedTags.map(normalizeTag).filter(Boolean);
+    if (normalizedIncludedTags.length === 0 && normalizedExcludedTags.length === 0)
+        return false;
+
+    const cache = app.metadataCache.getFileCache(file);
+    const tags = (cache ? getAllTags(cache) ?? [] : [])
+        .map(normalizeTag)
+        .filter(Boolean);
+    if (
+        tags.some((tag) =>
+            normalizedExcludedTags.some((excluded) => matchesTag(tag, excluded)),
+        )
     )
         return true;
     if (

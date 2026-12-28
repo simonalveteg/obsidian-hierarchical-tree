@@ -587,6 +587,7 @@ export class NoteTreeView extends ItemView {
             icons,
             this.groups,
             files,
+            orphanPaths,
         );
         const currentPaths = new Set(
             this.store.roots.flatMap(collectFiles).map((file) => file.path),

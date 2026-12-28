@@ -154,6 +154,7 @@ export function buildRoots(
     icons: Map<string, string | null>,
     groups: GroupSet,
     allFiles: TFile[] = files,
+    allOrphanPathsOverride?: ReadonlySet<string>,
 ): TreeNode[] {
     const { shortcuts, vault, custom } = groups;
     const pinnedPaths = new Set(groups.pinnedPaths);
@@ -181,7 +182,7 @@ export function buildRoots(
     const visibleOrphanPaths = new Set(main.orphans.map((node) => nodeFile(node)!.path));
     const allOrphanPaths = allFiles === files
         ? visibleOrphanPaths
-        : findOrphanPaths(allFiles, parentIndex);
+        : allOrphanPathsOverride ?? findOrphanPaths(allFiles, parentIndex);
 
     if (main.nodes.length)
         roots.push({
