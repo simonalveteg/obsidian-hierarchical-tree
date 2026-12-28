@@ -243,11 +243,26 @@ function GroupTree({
     });
     virtualizerRef.current = virtualizer;
     useEffect(() => {
-        if (!store.selectedKey) return;
+        const element = container.current;
+        const viewport = element?.parentElement;
+        if (!store.selectedKey || !element || !viewport) return;
         const index = itemIndexes.get(store.selectedKey);
-        if (index !== undefined)
-            virtualizer.scrollToIndex(index, { align: 'center' });
-    }, [store.selectedKey, root, store.searchResults, virtualizer]);
+        if (index === undefined) return;
+        const groupTop =
+            element.getBoundingClientRect().top -
+            viewport.getBoundingClientRect().top +
+            viewport.scrollTop;
+        viewport.scrollTo({
+            top: groupTop + index * ROW_HEIGHT + (ROW_HEIGHT - viewport.clientHeight) / 2,
+            behavior: 'auto',
+        });
+    }, [
+        store.selectedKey,
+        store.revealRevision,
+        root,
+        store.searchResults,
+        virtualizer,
+    ]);
     const containerProps = tree.getContainerProps(
         root.kind === 'group' ? root.group.label : 'Notes',
     );

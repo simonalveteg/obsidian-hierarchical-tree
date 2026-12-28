@@ -39,6 +39,7 @@ export class TreeStore {
     selectedPath: string | null = null;
     selectedKey: string | null = null;
     selectedNotes: { key: string; note: NoteRef }[] = [];
+    revealRevision = 0;
     private selectionAnchorKey: string | null = null;
     private selectionGroupId: string | null = null;
     private pendingMovedSelection: { key: string; path: string } | null = null;
@@ -212,6 +213,7 @@ export class TreeStore {
     }
 
     reveal(path: string): void {
+        this.revealRevision++;
         const previousKey =
             this.selectedPath === path ? this.selectedKey : null;
         if (this.pendingMovedSelection?.path !== path)

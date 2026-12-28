@@ -332,6 +332,49 @@ test('reveal preserves a selected duplicate and clears pending moves on navigati
     assert.notEqual(store.selectedKey, 'group:test/missing/Note.md');
 });
 
+test('reveal expands every occurrence while keeping the chosen occurrence', () => {
+    const note = { path: 'Note.md', basename: 'Note' };
+    const parent = (groupId, name) => {
+        const key = `group:${groupId}/${name}.md`;
+        return {
+            ...file(name),
+            key,
+            children: [{
+                kind: 'file',
+                key: `${key}/${note.path}`,
+                file: note,
+                children: [],
+                icon: null,
+            }],
+        };
+    };
+    const first = parent('test', 'First');
+    const chosen = parent('test', 'Chosen');
+    const other = parent('other', 'Other');
+    const group = (id, children) => ({
+        kind: 'group',
+        key: `group:${id}`,
+        group: { id, label: id },
+        children,
+        icon: null,
+    });
+    const store = new TreeStore();
+    store.roots = [group('test', [first, chosen]), group('other', [other])];
+    store.expanded.add(other.key);
+    store.selectNote(chosen.children[0].key, {
+        file: note,
+        parent: chosen.file,
+        groupId: 'test',
+    });
+    store.reveal(note.path);
+    assert.equal(store.selectedKey, chosen.children[0].key);
+    assert.ok(store.expanded.has('group:test'));
+    assert.ok(store.expanded.has(chosen.key));
+    assert.ok(store.expanded.has(first.key));
+    assert.ok(store.expanded.has('group:other'));
+    assert.ok(store.expanded.has(other.key));
+});
+
 test('menu reparenting chooses the closest destination occurrence in the source group', () => {
     const note = { path: 'Note.md', basename: 'Note' };
     const parent = { path: 'Parent.md', basename: 'Parent' };
@@ -688,6 +731,122 @@ test('coordinates distinct occurrences and drops across groups', async () => {
     );
     await act(async () => drag(row(target.key), 'drop'));
     assert.deepEqual(drops, [['test', 'Target.md', false]]);
+    await act(async () => root.unmount());
+    container.remove();
+});
+
+test('reveal centers only the chosen occurrence, including repeated reveals', async () => {
+    const note = { path: 'Note.md', basename: 'Note' };
+    const makeGroup = (id) => {
+        const children = Array.from({ length: 50 }, (_, index) => {
+            const child = file(`${id}-${index}`);
+            child.key = `group:${id}/${child.file.path}`;
+            return child;
+        });
+        children[25] = {
+            ...children[25],
+            key: `group:${id}/Note.md`,
+            file: note,
+        };
+        return {
+            kind: 'group',
+            key: `group:${id}`,
+            group: { id, label: id },
+            children,
+            icon: null,
+        };
+    };
+    const groups = [makeGroup('first'), makeGroup('second')];
+    const chosen = groups[1].children[25];
+    const store = new TreeStore();
+    store.roots = groups;
+    for (const group of groups) store.expanded.add(group.key);
+    const actions = {
+        onOpen: () => {},
+        onContextMenu: () => {},
+        prepareDrag: (notes) => notes,
+        canDrop: () => true,
+        tryDrop: async () => true,
+    };
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () =>
+        root.render(
+            groups.map(({ group }) =>
+                React.createElement(Tree, {
+                    key: group.id,
+                    store,
+                    groupId: group.id,
+                    actions,
+                }),
+            ),
+        ),
+    );
+    await act(async () =>
+        store.selectNote(chosen.key, {
+            file: note,
+            parent: null,
+            groupId: 'second',
+        }),
+    );
+    const expectedScroll = 51 * 28 + 8 + 26 * 28 + 14 - 200;
+    assert.equal(container.scrollTop, expectedScroll);
+    await act(async () => container.scrollTo({ top: 0 }));
+    await act(async () => store.reveal(note.path));
+    assert.equal(store.selectedKey, chosen.key);
+    assert.equal(container.scrollTop, expectedScroll);
+    await act(async () => {
+        store.expanded.clear();
+        container.scrollTo({ top: 0 });
+    });
+    const scrollCalls = [];
+    container.scrollTo = function (options, left) {
+        scrollCalls.push(typeof options === 'object' ? options.top : left);
+        window.HTMLElement.prototype.scrollTo.call(this, options, left);
+    };
+    await act(async () => store.reveal(note.path));
+    await act(
+        async () => new Promise((resolve) => window.setTimeout(resolve, 50)),
+    );
+    assert.equal(store.selectedKey, chosen.key);
+    assert.ok(store.expanded.has(groups[0].key));
+    assert.equal(container.scrollTop, expectedScroll);
+    assert.ok(scrollCalls.every((offset) => offset === expectedScroll), JSON.stringify(scrollCalls));
+    const centeredScroll = container.scrollTop;
+    await act(async () => store.reveal(note.path));
+    assert.ok(store.expanded.has(groups[0].key));
+    assert.equal(container.scrollTop, centeredScroll);
+    await act(async () =>
+        store.selectNote(groups[0].children[25].key, {
+            file: note,
+            parent: null,
+            groupId: 'first',
+        }),
+    );
+    assert.equal(container.scrollTop, 26 * 28 + 14 - 200);
+    await act(
+        async () => new Promise((resolve) => window.setTimeout(resolve, 50)),
+    );
+    assert.equal(container.scrollTop, 26 * 28 + 14 - 200);
+    act(() => {
+        store.selectNote(chosen.key, {
+            file: note,
+            parent: null,
+            groupId: 'second',
+        });
+    });
+    act(() => {
+        store.selectNote(groups[0].children[25].key, {
+            file: note,
+            parent: null,
+            groupId: 'first',
+        });
+    });
+    await act(
+        async () => new Promise((resolve) => window.setTimeout(resolve, 50)),
+    );
+    assert.equal(container.scrollTop, 26 * 28 + 14 - 200);
     await act(async () => root.unmount());
     container.remove();
 });
