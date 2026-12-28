@@ -170,6 +170,40 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                 },
             },
             {
+                name: 'Created date property',
+                render: (setting: Setting) => {
+                    setting
+                        .setName('Created date property')
+                        .setDesc('Frontmatter date or date-time used for created sorting. Leave empty to use file creation time; missing or invalid dates also use file creation time.')
+                        .addText((text) =>
+                            text
+                                .setPlaceholder('File creation time')
+                                .setValue(this.plugin.settings.createdDateProperty)
+                                .onChange((value) => {
+                                    this.plugin.settings.createdDateProperty = value.trim();
+                                    void this.saveAndRefresh();
+                                }),
+                        );
+                },
+            },
+            {
+                name: 'Modified date property',
+                render: (setting: Setting) => {
+                    setting
+                        .setName('Modified date property')
+                        .setDesc('Frontmatter date or date-time used for modified sorting. Leave empty to use file modification time; missing or invalid dates also use file modification time.')
+                        .addText((text) =>
+                            text
+                                .setPlaceholder('File modification time')
+                                .setValue(this.plugin.settings.modifiedDateProperty)
+                                .onChange((value) => {
+                                    this.plugin.settings.modifiedDateProperty = value.trim();
+                                    void this.saveAndRefresh();
+                                }),
+                        );
+                },
+            },
+            {
                 name: 'Included files',
                 render: (setting: Setting) =>
                     this.renderFilterSetting(

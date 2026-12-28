@@ -100,6 +100,12 @@ export default class NoteHierarchy extends Plugin {
         this.settings = {
             ...DEFAULT_SETTINGS,
             ...saved,
+            createdDateProperty: typeof saved?.createdDateProperty === 'string'
+                ? saved.createdDateProperty.trim()
+                : '',
+            modifiedDateProperty: typeof saved?.modifiedDateProperty === 'string'
+                ? saved.modifiedDateProperty.trim()
+                : '',
             includedFolders: Array.isArray(saved?.includedFolders)
                 ? saved.includedFolders.filter(
                       (folder): folder is string => typeof folder === 'string',

@@ -51,6 +51,8 @@ export interface NoteHierarchySettings {
     excludedFolders: string[];
     excludedTags: string[];
     defaultSort: SortId;
+    createdDateProperty: string;
+    modifiedDateProperty: string;
     builtinGroups: {
         vault: BuiltinGroupSettings;
     };
@@ -66,6 +68,8 @@ export const DEFAULT_SETTINGS: NoteHierarchySettings = {
     excludedFolders: [],
     excludedTags: [],
     defaultSort: SortType.ModifiedDesc,
+    createdDateProperty: '',
+    modifiedDateProperty: '',
     builtinGroups: {
         vault: {},
     },

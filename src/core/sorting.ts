@@ -1,4 +1,5 @@
-import { TFile } from 'obsidian';
+import type { App, TFile } from 'obsidian';
+import type { NoteHierarchySettings } from '../settings';
 
 export enum SortType {
     ModifiedDesc = 'modified-desc',
@@ -57,7 +58,38 @@ export type SortId = keyof typeof SORT_OPTIONS;
 
 export const SORT_IDS = Object.keys(SORT_OPTIONS) as SortId[];
 
-export function getComparator(id: SortId): FileComparator {
+function parseDate(value: unknown): number {
+    if (value instanceof Date) return value.getTime();
+    if (typeof value !== 'string') return NaN;
+    const text = value.trim();
+    const match = /^(\d{4})-(\d{2})-(\d{2})(?:[T ].*)?$/.exec(text);
+    if (!match) return NaN;
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+    const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    if (month < 1 || month > 12 || day < 1 || day > days[month - 1]!) return NaN;
+    return Date.parse(text);
+}
+
+export function getComparator(
+    id: SortId,
+    app: App,
+    settings: Pick<NoteHierarchySettings, 'createdDateProperty' | 'modifiedDateProperty'>,
+): FileComparator {
+    const isCreated = id === SortType.CreatedAsc || id === SortType.CreatedDesc;
+    const isModified = id === SortType.ModifiedAsc || id === SortType.ModifiedDesc;
+    const property = isCreated ? settings.createdDateProperty : settings.modifiedDateProperty;
+    if ((isCreated || isModified) && property) {
+        const timestamp = (file: TFile): number => {
+            const value: unknown = app.metadataCache.getFileCache(file)?.frontmatter?.[property];
+            const date = parseDate(value);
+            return Number.isFinite(date) ? date : isCreated ? file.stat.ctime : file.stat.mtime;
+        };
+        const direction = id === SortType.CreatedDesc || id === SortType.ModifiedDesc ? -1 : 1;
+        return (a, b) => direction * (timestamp(a) - timestamp(b));
+    }
     return SORT_OPTIONS[id].compare;
 }
 

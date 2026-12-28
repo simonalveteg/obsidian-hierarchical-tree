@@ -25,6 +25,10 @@ up: "[[Parent note]]"
 
 You can change the parent property in the plugin settings.
 
+## Sort by frontmatter dates
+
+Created and modified sorting use file timestamps by default. In the plugin settings, set **Created date property** and/or **Modified date property** to use frontmatter dates instead. Date and date-time strings such as `2024-01-31` and `2024-01-31T12:30:00Z` are supported. If a property is missing or its date is invalid, that note uses its corresponding file timestamp.
+
 ## Open the tree
 
 Run **Open note tree view** from the command palette.

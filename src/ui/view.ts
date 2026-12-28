@@ -383,6 +383,8 @@ export class NoteTreeView extends ItemView {
             cache?.frontmatter?.icon,
             cache?.frontmatter,
             cache ? (getAllTags(cache) ?? []) : [],
+            this.settings.createdDateProperty ? file.stat.ctime : null,
+            this.settings.modifiedDateProperty ? file.stat.mtime : null,
         ]);
     }
 

@@ -26,7 +26,8 @@ export interface GroupSet {
 
 function createTagGroup(
     s: CustomGroupSettings,
-    defaultSort: NoteHierarchySettings['defaultSort'],
+    app: App,
+    settings: NoteHierarchySettings,
 ): TreeGroup {
     const filter =
         s.filter ??
@@ -42,7 +43,7 @@ function createTagGroup(
         s.label,
         s.icon,
         (file, app, orphanPaths) => matchesGroupFilter(file, app, filter, orphanPaths),
-        getComparator(s.sort ?? defaultSort),
+        getComparator(s.sort ?? settings.defaultSort, app, settings),
         s.ignoreGlobalFilters ?? false,
         s.includeDescendants ?? false,
     );
@@ -58,10 +59,10 @@ export function createGroups(
             app.vault.getName(),
             'vault',
             undefined,
-            getComparator(builtinGroups.vault.sort ?? defaultSort),
+            getComparator(builtinGroups.vault.sort ?? defaultSort, app, settings),
         ),
         custom: settings.customGroups
             .filter((g) => g.enabled)
-            .map((g) => createTagGroup(g, defaultSort)),
+            .map((g) => createTagGroup(g, app, settings)),
     };
 }
