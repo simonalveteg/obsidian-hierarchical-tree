@@ -284,7 +284,9 @@ function GroupTree({
                                 } as CSSProperties
                             }
                         >
-                            No matching notes
+                            {groupId === 'shortcuts'
+                                ? 'No shortcuts yet'
+                                : 'No matching notes'}
                         </div>
                     );
                 const item = items[virtualItem.index];

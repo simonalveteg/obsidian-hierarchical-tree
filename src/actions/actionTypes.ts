@@ -8,6 +8,7 @@ export enum MenuAction {
     AssignFolder = 'assign-folder',
     ManageIcon = 'manage-icon',
     ChangeSort = 'change-sort',
+    ToggleShortcut = 'toggle-shortcut',
     DeleteNote = 'delete-note',
     ShareNote = 'share-note',
     CopyPath = 'copy-path',
@@ -28,6 +29,7 @@ export enum UiTarget {
 export enum UiSection {
     Create,
     Edit,
+    Shortcut,
     Share,
     Copy,
     Danger,
@@ -42,6 +44,10 @@ export type UiEnv = {
     confirm?(title: string, message: string, folderPreview?: FolderMovePreview): Promise<boolean>;
     copyPath?(file: TFile, absolute: boolean): Promise<void>;
     sortMenuItems?(groupId: string): ActionMenuItem[];
+    shortcuts?: {
+        has(file: TFile): boolean;
+        set(files: TFile[], add: boolean): Promise<void>;
+    };
     pickFiles(options?: { multi?: boolean }): Promise<TFile[]>;
     notice(message: string): void;
     openFile(file: TFile): void;
@@ -67,9 +73,15 @@ export type Env = {
 };
 
 export type ActionDef = {
-    title: string;
+    title: string | ((selection: Selection, env: Env) => string);
     icon: string;
-    section: UiSection.Create | UiSection.Edit | UiSection.Share | UiSection.Copy | UiSection.Danger;
+    section:
+        | UiSection.Create
+        | UiSection.Edit
+        | UiSection.Shortcut
+        | UiSection.Share
+        | UiSection.Copy
+        | UiSection.Danger;
     submenu?: (selection: Selection, env: Env) => ActionMenuItem[];
     warning?: boolean;
     applies: (selection: Selection, env: Env) => boolean;

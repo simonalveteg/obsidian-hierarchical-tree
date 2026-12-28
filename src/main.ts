@@ -100,6 +100,15 @@ export default class NoteHierarchy extends Plugin {
         this.settings = {
             ...DEFAULT_SETTINGS,
             ...saved,
+            shortcuts: Array.isArray(saved?.shortcuts)
+                ? [...new Set(
+                      saved.shortcuts.filter(
+                          (path): path is string =>
+                              typeof path === 'string' && path.length > 0,
+                      ),
+                  )]
+                : DEFAULT_SETTINGS.shortcuts,
+            showShortcuts: saved?.showShortcuts !== false,
             createdDateProperty: typeof saved?.createdDateProperty === 'string'
                 ? saved.createdDateProperty.trim()
                 : '',
@@ -130,6 +139,10 @@ export default class NoteHierarchy extends Plugin {
                 vault: {
                     ...DEFAULT_SETTINGS.builtinGroups.vault,
                     ...saved?.builtinGroups?.vault,
+                },
+                shortcuts: {
+                    ...DEFAULT_SETTINGS.builtinGroups.shortcuts,
+                    ...saved?.builtinGroups?.shortcuts,
                 },
             },
             groupSchemaVersion: 1,

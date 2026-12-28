@@ -40,6 +40,7 @@ function buildForest(
     splitOrphans: boolean,
     rootKey: string,
     icons: Map<string, string | null>,
+    forcedRootPaths: ReadonlySet<string> = new Set(),
 ): { nodes: TreeNode[]; orphans: TreeNode[] } {
     const sorted = [...files].sort(compare);
     const included = new Set(sorted.map((file) => file.path));
@@ -49,7 +50,8 @@ function buildForest(
         const parents = (parentsByPath.get(file.path) ?? []).filter((parent) =>
             included.has(parent.path),
         );
-        if (parents.length === 0) roots.push(file);
+        if (parents.length === 0 || forcedRootPaths.has(file.path))
+            roots.push(file);
         for (const parent of parents) {
             const children = childrenByParent.get(parent.path);
             if (children) children.push(file);
@@ -89,6 +91,52 @@ function buildForest(
     return { nodes, orphans };
 }
 
+function buildShortcutsRoot(
+    shortcuts: TreeGroup,
+    shortcutPaths: string[],
+    allFiles: TFile[],
+    parentIndex: ParentIndex,
+    icons: Map<string, string | null>,
+): TreeNode {
+    const filesByPath = new Map(allFiles.map((file) => [file.path, file]));
+    const roots = new Set(shortcutPaths.filter((path) => filesByPath.has(path)));
+    const childrenByParent = new Map<string, string[]>();
+    for (const file of allFiles) {
+        for (const parent of parentIndex.get(file.path) ?? []) {
+            if (!filesByPath.has(parent.path)) continue;
+            const children = childrenByParent.get(parent.path);
+            if (children) children.push(file.path);
+            else childrenByParent.set(parent.path, [file.path]);
+        }
+    }
+    const included = new Set(roots);
+    const pending = [...roots];
+    while (pending.length > 0) {
+        const parentPath = pending.pop()!;
+        for (const childPath of childrenByParent.get(parentPath) ?? []) {
+            if (included.has(childPath)) continue;
+            included.add(childPath);
+            pending.push(childPath);
+        }
+    }
+    const forest = buildForest(
+        allFiles.filter((file) => included.has(file.path)),
+        parentIndex,
+        shortcuts.compare,
+        false,
+        `group:${shortcuts.id}`,
+        icons,
+        roots,
+    );
+    return {
+        kind: 'group',
+        key: `group:${shortcuts.id}`,
+        group: shortcuts,
+        children: forest.nodes,
+        icon: shortcuts.icon,
+    };
+}
+
 export function buildRoots(
     app: App,
     files: TFile[],
@@ -97,8 +145,18 @@ export function buildRoots(
     groups: GroupSet,
     allFiles: TFile[] = files,
 ): TreeNode[] {
-    const { vault, custom } = groups;
+    const { shortcuts, vault, custom } = groups;
     const roots: TreeNode[] = [];
+    if (shortcuts)
+        roots.push(
+            buildShortcutsRoot(
+                shortcuts,
+                groups.shortcutPaths,
+                allFiles,
+                parentIndex,
+                icons,
+            ),
+        );
     const main = buildForest(
         files,
         parentIndex,

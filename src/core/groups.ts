@@ -19,6 +19,8 @@ export class TreeGroup {
 }
 
 export interface GroupSet {
+    shortcuts: TreeGroup | null;
+    shortcutPaths: string[];
     vault: TreeGroup;
     custom: TreeGroup[];
 }
@@ -54,6 +56,22 @@ export function createGroups(
     settings: NoteHierarchySettings): GroupSet {
     const { defaultSort, builtinGroups } = settings;
     return {
+        shortcuts: settings.showShortcuts
+            ? new TreeGroup(
+                  'shortcuts',
+                  'Shortcuts',
+                  'bookmark',
+                  undefined,
+                  getComparator(
+                      builtinGroups.shortcuts.sort ?? defaultSort,
+                      app,
+                      settings,
+                  ),
+              )
+            : null,
+        get shortcutPaths() {
+            return settings.shortcuts;
+        },
         vault: new TreeGroup(
             'vault',
             app.vault.getName(),

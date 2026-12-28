@@ -46,6 +46,8 @@ export interface IconRule {
 
 export interface NoteHierarchySettings {
     parentKey: string;
+    shortcuts: string[];
+    showShortcuts: boolean;
     includedFolders: string[];
     includedTags: string[];
     excludedFolders: string[];
@@ -55,6 +57,7 @@ export interface NoteHierarchySettings {
     modifiedDateProperty: string;
     builtinGroups: {
         vault: BuiltinGroupSettings;
+        shortcuts: BuiltinGroupSettings;
     };
     groupSchemaVersion: number;
     customGroups: CustomGroupSettings[];
@@ -63,6 +66,8 @@ export interface NoteHierarchySettings {
 
 export const DEFAULT_SETTINGS: NoteHierarchySettings = {
     parentKey: 'up',
+    shortcuts: [],
+    showShortcuts: true,
     includedFolders: [],
     includedTags: [],
     excludedFolders: [],
@@ -72,6 +77,7 @@ export const DEFAULT_SETTINGS: NoteHierarchySettings = {
     modifiedDateProperty: '',
     builtinGroups: {
         vault: {},
+        shortcuts: {},
     },
     groupSchemaVersion: 1,
     customGroups: [

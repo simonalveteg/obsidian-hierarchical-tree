@@ -204,6 +204,22 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                 },
             },
             {
+                name: 'Show shortcuts',
+                render: (setting: Setting) => {
+                    setting
+                        .setName('Show shortcuts')
+                        .setDesc('Show a tree of your pinned notes above the other trees. Pinned notes are kept while it is hidden.')
+                        .addToggle((toggle) =>
+                            toggle
+                                .setValue(this.plugin.settings.showShortcuts)
+                                .onChange((value) => {
+                                    this.plugin.settings.showShortcuts = value;
+                                    void this.saveAndRefresh();
+                                }),
+                        );
+                },
+            },
+            {
                 name: 'Included files',
                 render: (setting: Setting) =>
                     this.renderFilterSetting(

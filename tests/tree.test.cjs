@@ -744,6 +744,99 @@ test('orphan conditions filter only orphaned notes after separating the vault tr
     assert.deepEqual(names(result.find((node) => node.group.id === 'vault').children), ['Parent']);
 });
 
+test('shortcuts appear before other trees and include their descendants as roots', () => {
+    const ancestor = makeGroupFile('Ancestor');
+    const shortcut = makeGroupFile('Shortcut');
+    const child = makeGroupFile('Child');
+    const grandchild = makeGroupFile('Grandchild');
+    const unrelated = makeGroupFile('Unrelated');
+    const files = [ancestor, shortcut, child, grandchild, unrelated];
+    const parents = new Map([
+        [shortcut.path, [ancestor]],
+        [child.path, [shortcut]],
+        [grandchild.path, [child]],
+    ]);
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    settings.shortcuts = [shortcut.path];
+    settings.customGroups = [];
+    const app = {
+        vault: { getName: () => 'Vault' },
+        metadataCache: { getFileCache: () => ({}) },
+    };
+
+    const roots = buildRoots(
+        app,
+        files,
+        parents,
+        new Map(),
+        createGroups(app, settings),
+        files,
+    );
+
+    assert.deepEqual(roots.map((root) => root.group.id), ['shortcuts', 'vault']);
+    const shortcutTree = roots[0];
+    assert.equal(shortcutTree.children[0].file, shortcut);
+    assert.equal(shortcutTree.children[0].children[0].file, child);
+    assert.equal(
+        shortcutTree.children[0].children[0].children[0].file,
+        grandchild,
+    );
+    assert.equal(
+        shortcutTree.children.some((node) => node.file === ancestor),
+        false,
+    );
+    assert.equal(
+        shortcutTree.children.some((node) => node.file === unrelated),
+        false,
+    );
+});
+
+test('shortcut changes show up in groups created before the change', () => {
+    const parent = makeGroupFile('Parent');
+    const note = makeGroupFile('Note');
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    settings.customGroups = [];
+    const app = {
+        vault: { getName: () => 'Vault' },
+        metadataCache: { getFileCache: () => ({}) },
+    };
+    const groups = createGroups(app, settings);
+    const build = () =>
+        buildRoots(app, [parent, note], new Map(), new Map(), groups)[0];
+
+    assert.equal(build().children.length, 0);
+    settings.shortcuts = [note.path];
+    assert.deepEqual(build().children.map((node) => node.file), [note]);
+    settings.shortcuts = [];
+    assert.equal(build().children.length, 0);
+});
+
+test('hiding shortcuts removes the tree but keeps the saved shortcuts', () => {
+    const note = makeGroupFile('Note');
+    const parent = makeGroupFile('Parent');
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    settings.shortcuts = [note.path];
+    settings.showShortcuts = false;
+    settings.customGroups = [];
+    const app = {
+        vault: { getName: () => 'Vault' },
+        metadataCache: { getFileCache: () => ({}) },
+    };
+
+    const groups = createGroups(app, settings);
+    const roots = buildRoots(
+        app,
+        [note, parent],
+        new Map([[note.path, [parent]]]),
+        new Map(),
+        groups,
+    );
+
+    assert.equal(groups.shortcuts, null);
+    assert.deepEqual(roots.map((root) => root.group.id), ['vault']);
+    assert.deepEqual(settings.shortcuts, [note.path]);
+});
+
 test('orphan filters support nested conditions and metadata like custom groups', () => {
     const tagged = makeGroupFile('Tagged');
     const archived = makeGroupFile('Archived');
@@ -769,7 +862,10 @@ test('orphan filters support nested conditions and metadata like custom groups',
     };
     const groups = createGroups(app, settings);
     const roots = buildRoots(app, [tagged, archived, untagged], new Map(), new Map(), groups);
-    assert.deepEqual(roots[0].children.map((node) => node.file.basename), ['Tagged']);
+    assert.deepEqual(
+        roots.find((root) => root.group.id === 'orphans').children.map((node) => node.file.basename),
+        ['Tagged'],
+    );
 });
 
 test('exclusions survive saved settings and apply to orphan and custom groups', () => {

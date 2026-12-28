@@ -21,7 +21,7 @@ import { isNoteHidden } from '../core/exclusions';
 import { canDrop, topLevelNotes, tryDrop } from '../actions/reparent';
 import { ActionSource, type Env } from '../actions/selection';
 import type { NoteHierarchySettings } from '../settings';
-import { createGroups, type GroupSet } from '../core/groups';
+import { createGroups, type GroupSet, type TreeGroup } from '../core/groups';
 import { TreeStore } from './store';
 import {
     showGroupSortMenu,
@@ -92,10 +92,7 @@ export class NoteTreeView extends ItemView {
 
     refreshFromSettings() {
         this.groups = createGroups(this.app, this.settings);
-        const groupIds = [
-            this.groups.vault.id,
-            ...this.groups.custom.map((group) => group.id),
-        ];
+        const groupIds = this.treeGroups().map((group) => group.id);
         if (
             groupIds.length !== this.mountedGroupIds.length ||
             groupIds.some((id, index) => id !== this.mountedGroupIds[index])
@@ -107,7 +104,17 @@ export class NoteTreeView extends ItemView {
         this.scheduleSearch();
     }
 
+    private treeGroups(): TreeGroup[] {
+        return [
+            ...(this.groups.shortcuts ? [this.groups.shortcuts] : []),
+            this.groups.vault,
+            ...this.groups.custom,
+        ];
+    }
+
     private groupSettings(id: string): { sort?: SortId } | undefined {
+        if (id === 'shortcuts')
+            return this.settings.builtinGroups.shortcuts;
         if (id === 'vault')
             return this.settings.builtinGroups.vault;
         return this.settings.customGroups.find((g) => g.id === id);
@@ -123,7 +130,7 @@ export class NoteTreeView extends ItemView {
     private readonly sortControls: SortControls = {
         getDefault: () => this.settings.defaultSort,
         targets: () =>
-            [this.groups.vault, ...this.groups.custom].map(
+            this.treeGroups().map(
                 (g) => ({
                     id: g.id,
                     label: g.label,
@@ -236,6 +243,14 @@ export class NoteTreeView extends ItemView {
                         showSortMenu: (id) =>
                             showGroupSortMenu(event, id, this.sortControls),
                         openGroupSettings: (id) => this.openGroupSettings(id),
+                        ...(this.groups.shortcuts && {
+                            shortcuts: {
+                                has: (file: TFile) =>
+                                    this.settings.shortcuts.includes(file.path),
+                                set: (files: TFile[], add: boolean) =>
+                                    this.setShortcuts(files, add),
+                            },
+                        }),
                     },
                 };
                 showMenu(
@@ -313,10 +328,7 @@ export class NoteTreeView extends ItemView {
                 createElement(
                     Fragment,
                     null,
-                    [
-                        this.groups.vault,
-                        ...this.groups.custom,
-                    ].map((group) =>
+                    this.treeGroups().map((group) =>
                         createElement(Tree, {
                             key: group.id,
                             store: this.store,
@@ -327,10 +339,7 @@ export class NoteTreeView extends ItemView {
                 ),
             );
         };
-        this.mountedGroupIds = [
-            this.groups.vault.id,
-            ...this.groups.custom.map((group) => group.id),
-        ];
+        this.mountedGroupIds = this.treeGroups().map((group) => group.id);
         this.remountTrees = async () => mountGroups();
         mountGroups();
 
@@ -344,7 +353,30 @@ export class NoteTreeView extends ItemView {
             this.app.metadataCache.on('resolved', () => this.rebuild()),
         );
         this.registerEvent(this.app.vault.on('create', () => this.rebuild()));
-        this.registerEvent(this.app.vault.on('rename', () => this.rebuild()));
+        this.registerEvent(
+            this.app.vault.on('rename', (file, oldPath) => {
+                const nextPaths = this.settings.shortcuts.map((path) =>
+                    path === oldPath || path.startsWith(`${oldPath}/`)
+                        ? `${file.path}${path.slice(oldPath.length)}`
+                        : path,
+                );
+                if (
+                    nextPaths.some(
+                        (path, index) => path !== this.settings.shortcuts[index],
+                    )
+                ) {
+                    this.settings.shortcuts = nextPaths;
+                    void this.saveSettings().catch((error: unknown) => {
+                        console.error(
+                            'Could not save hierarchical notes shortcuts',
+                            error,
+                        );
+                        new Notice('Could not save hierarchical notes shortcuts');
+                    });
+                }
+                this.rebuild();
+            }),
+        );
         this.registerEvent(this.app.vault.on('delete', () => this.rebuild()));
         this.registerEvent(
             this.app.vault.on('modify', (file) => {
@@ -552,6 +584,28 @@ export class NoteTreeView extends ItemView {
         for (const path of this.searchCache.keys())
             if (!currentPaths.has(path)) this.searchCache.delete(path);
         this.store.reveal(this.store.selectedPath ?? '');
+    }
+
+    private async setShortcuts(files: TFile[], add: boolean): Promise<void> {
+        const previous = this.settings.shortcuts;
+        const paths = new Set(files.map((file) => file.path));
+        this.settings.shortcuts = add
+            ? [
+                  ...previous,
+                  ...[...paths].filter((path) => !previous.includes(path)),
+              ]
+            : previous.filter((path) => !paths.has(path));
+        this.refreshTrees();
+        this.scheduleSearch();
+        try {
+            await this.saveSettings();
+        } catch (error) {
+            this.settings.shortcuts = previous;
+            this.refreshTrees();
+            this.scheduleSearch();
+            console.error('Could not save hierarchical notes shortcuts', error);
+            new Notice('Could not save hierarchical notes shortcuts');
+        }
     }
 
     private handleSearchChange(query: string, open: boolean) {

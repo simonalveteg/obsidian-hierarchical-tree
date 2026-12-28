@@ -180,6 +180,7 @@ export function showMenu(
     if (
         selection.kind === UiTarget.Group &&
         selection.groupId !== 'vault' &&
+        selection.groupId !== 'shortcuts' &&
         env.ui.openGroupSettings
     ) {
         menu.addItem((item) =>
@@ -201,7 +202,11 @@ export function showMenu(
             menu.addSeparator();
         previousSection = definition.section;
         menu.addItem((item) => {
-            item.setTitle(definition.title).setIcon(definition.icon);
+            item.setTitle(
+                typeof definition.title === 'function'
+                    ? definition.title(selection, env)
+                    : definition.title,
+            ).setIcon(definition.icon);
             if (definition.warning) item.setWarning(true);
             if (definition.submenu) {
                 const submenu = (item as SubmenuItem).setSubmenu();
