@@ -68,7 +68,7 @@ const { createRoot } = require('react-dom/client');
 const bundled = esbuild.buildSync({
     stdin: {
         contents:
-            "export { default as Tree } from './src/ui/Tree'; export { TreeStore } from './src/ui/store';",
+            "export { default as Tree } from './src/ui/Tree'; export { TreeStore } from './src/ui/store'; export { observeStickyHeaders } from './src/ui/stickyHeaders';",
         resolveDir: process.cwd(),
         loader: 'ts',
     },
@@ -95,7 +95,7 @@ new Function('require', 'module', 'exports', bundled.outputFiles[0].text)(
     compiled,
     compiled.exports,
 );
-const { Tree, TreeStore } = compiled.exports;
+const { Tree, TreeStore, observeStickyHeaders } = compiled.exports;
 
 function file(name, children = []) {
     return {
@@ -893,6 +893,51 @@ test('virtualizes expanded rows and search results while revealing offscreen not
     assert.equal(row(children.at(-1).key), null);
     assert.ok(container.querySelectorAll('.note-tree-item').length < 40);
     assert.equal(Number.parseFloat(row(parent.key).style.height), 201 * 28);
+
+    const groupItem = row(group.key);
+    const groupRow = groupItem.querySelector('.note-tree-row');
+    const parentItem = row(parent.key);
+    const parentRow = parentItem.querySelector('.note-tree-row');
+    let groupDisplaced = false;
+    let parentDisplaced = false;
+    groupItem.getBoundingClientRect = () => ({ top: -10 });
+    groupRow.getBoundingClientRect = () => ({
+        top: groupDisplaced ? 0 : -10,
+        bottom: groupDisplaced ? 28 : 18,
+    });
+    parentItem.getBoundingClientRect = () => ({ top: 0 });
+    parentRow.getBoundingClientRect = () => ({
+        top: parentDisplaced ? 28 : 0,
+        bottom: parentDisplaced ? 56 : 28,
+    });
+    const stopObserving = observeStickyHeaders(container);
+    const updateSticky = async () => {
+        await act(async () => {
+            container.dispatchEvent(new window.Event('scroll'));
+            await new Promise((resolve) => window.setTimeout(resolve, 20));
+        });
+    };
+    await updateSticky();
+    assert.equal(groupRow.classList.contains('is-sticky'), false);
+    groupDisplaced = true;
+    await updateSticky();
+    assert.equal(groupRow.classList.contains('is-sticky'), true);
+    parentDisplaced = true;
+    await updateSticky();
+    assert.equal(groupRow.classList.contains('is-sticky'), false);
+    assert.equal(parentRow.classList.contains('is-sticky'), true);
+    parentDisplaced = false;
+    await updateSticky();
+    assert.equal(groupRow.classList.contains('is-sticky'), true);
+    assert.equal(parentRow.classList.contains('is-sticky'), false);
+    groupDisplaced = false;
+    await updateSticky();
+    assert.equal(groupRow.classList.contains('is-sticky'), false);
+    stopObserving();
+    delete groupItem.getBoundingClientRect;
+    delete groupRow.getBoundingClientRect;
+    delete parentItem.getBoundingClientRect;
+    delete parentRow.getBoundingClientRect;
 
     await act(async () =>
         store.selectNote(children.at(-1).key, {

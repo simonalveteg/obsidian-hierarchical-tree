@@ -39,6 +39,7 @@ import { resolveRuleIcon } from '../core/iconRules';
 import { createTreeToolbar } from './toolbar';
 import { type SortId } from '../core/sorting';
 import Tree from './Tree';
+import { observeStickyHeaders } from './stickyHeaders';
 
 export const VIEW_TYPE_NOTE_TREE = 'note-tree-view';
 
@@ -56,6 +57,7 @@ export class NoteTreeView extends ItemView {
     private searchTimer: number | null = null;
     private searchCache = new Map<string, string>();
     private toolbarDestroy: (() => void) | null = null;
+    private stickyHeadersDestroy: (() => void) | null = null;
     private searchStatus: HTMLElement | null = null;
     private mountedGroupIds: string[] = [];
     private remountTrees: (() => Promise<void>) | null = null;
@@ -171,6 +173,7 @@ export class NoteTreeView extends ItemView {
         const treeContainer = this.contentEl.createDiv({
             cls: 'note-tree-container',
         });
+        this.stickyHeadersDestroy = observeStickyHeaders(treeContainer);
         const actions = {
             onOpen: (file: TFile, newTab = false) => {
                 void this.app.workspace
@@ -406,6 +409,8 @@ export class NoteTreeView extends ItemView {
         this.searchCache.clear();
         this.toolbarDestroy?.();
         this.toolbarDestroy = null;
+        this.stickyHeadersDestroy?.();
+        this.stickyHeadersDestroy = null;
         this.searchStatus = null;
         this.remountTrees = null;
         this.reactRoot?.unmount();

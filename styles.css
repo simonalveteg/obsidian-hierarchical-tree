@@ -572,7 +572,7 @@
     padding-inline: var(--size-4-2);
     margin-block: 0;
     margin-inline-start: calc(var(--level) * var(--size-4-4));
-    border-radius: var(--radius-s);
+    border-radius: 0;
     background-color: var(--background-secondary);
     background-image: linear-gradient(var(--row-bg), var(--row-bg));
     cursor: var(--cursor);
@@ -589,6 +589,26 @@
 
 .note-tree-row:hover {
     --row-bg: var(--background-modifier-hover);
+}
+
+.note-tree-row:hover,
+.note-tree-row.is-selected,
+.note-tree-row:focus,
+.note-tree-item:focus > .note-tree-row,
+.note-tree-row.note-tree-drop-target,
+.note-tree-row.note-tree-drop-target-add {
+    border-radius: var(--radius-s);
+}
+
+.note-tree-row.is-sticky::after {
+    content: '';
+    position: absolute;
+    inset-block-end: -1px;
+    inset-inline-start: 0;
+    width: 100%;
+    height: 1px;
+    background-color: var(--background-modifier-border);
+    pointer-events: none;
 }
 
 .note-tree-row.is-selected {
