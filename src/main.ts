@@ -199,6 +199,23 @@ export default class NoteHierarchy extends Plugin {
             name: 'Open note tree view',
             callback: () => this.activateView(),
         });
+
+        this.app.workspace.onLayoutReady(() => {
+            void this.addStartupView().catch((error: unknown) => {
+                console.error('Could not open hierarchical notes view', error);
+                new Notice('Could not open hierarchical notes view');
+            });
+        });
+    }
+
+    async addStartupView() {
+        if (this.app.workspace.getLeavesOfType(VIEW_TYPE_NOTE_TREE).length > 0) return;
+        const leaf = this.app.workspace.getLeftLeaf(false);
+        if (!leaf) throw new Error('Could not create a left sidebar leaf');
+        await leaf.setViewState({
+            type: VIEW_TYPE_NOTE_TREE,
+            active: true,
+        });
     }
 
     async activateView() {
