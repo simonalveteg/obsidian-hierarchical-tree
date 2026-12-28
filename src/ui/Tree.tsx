@@ -338,11 +338,8 @@ function TreeRow({
     const expanded = item.isExpanded();
     const selected =
         file !== null &&
-        (store.selectedNotes.some((entry) => entry.key === node.key) ||
-            (store.selectedNotes.length === 0 &&
-                (store.selectedKey
-                    ? node.key === store.selectedKey
-                    : file.path === store.selectedPath)));
+        (file.path === store.selectedPath ||
+            store.selectedNotes.some((entry) => entry.key === node.key));
     const level = item.getItemMeta().level;
     const toggle = () => {
         if (expanded) item.collapse();

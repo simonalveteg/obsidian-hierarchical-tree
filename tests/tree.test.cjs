@@ -197,7 +197,9 @@ test('dragging a duplicated note anchors shift selection at its destination', as
     });
     assert.equal(store.selectedKey, moved.key);
     assert.equal(row(moved.key).getAttribute('aria-selected'), 'true');
-    assert.equal(row(duplicate.key).getAttribute('aria-selected'), 'false');
+    assert.equal(row(duplicate.key).getAttribute('aria-selected'), 'true');
+    assert.ok(row(moved.key).querySelector('.is-reveal-target'));
+    assert.equal(row(duplicate.key).querySelector('.is-reveal-target'), null);
     await act(async () =>
         row(sibling.key).dispatchEvent(
             new window.MouseEvent('click', { bubbles: true, shiftKey: true }),
@@ -207,6 +209,88 @@ test('dragging a duplicated note anchors shift selection at its destination', as
         store.selectedNotes.map((entry) => entry.key),
         [moved.key, sibling.key],
     );
+    await act(async () => root.unmount());
+    container.remove();
+});
+
+test('highlights every occurrence of the active note across groups', async () => {
+    const note = { path: 'Note.md', basename: 'Note' };
+    const occurrence = (key) => ({
+        kind: 'file',
+        key,
+        file: note,
+        children: [],
+        icon: null,
+    });
+    const first = occurrence('group:test/first/Note.md');
+    const second = occurrence('group:test/second/Note.md');
+    const otherGroupNote = occurrence('group:other/Note.md');
+    const other = file('Other');
+    const groups = [
+        {
+            kind: 'group',
+            key: 'group:test',
+            group: { id: 'test', label: 'Test' },
+            children: [first, second, other],
+            icon: null,
+        },
+        {
+            kind: 'group',
+            key: 'group:other',
+            group: { id: 'other', label: 'Other' },
+            children: [otherGroupNote],
+            icon: null,
+        },
+    ];
+    const store = new TreeStore();
+    store.roots = groups;
+    for (const group of groups) store.expanded.add(group.key);
+    const actions = {
+        onOpen: () => {},
+        onContextMenu: () => {},
+        prepareDrag: (notes) => notes,
+        canDrop: () => true,
+        tryDrop: async () => true,
+    };
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () =>
+        root.render(
+            groups.map(({ group }) =>
+                React.createElement(Tree, {
+                    key: group.id,
+                    store,
+                    groupId: group.id,
+                    actions,
+                }),
+            ),
+        ),
+    );
+    const row = (key) => container.querySelector(`[data-key="${key}"]`);
+    const assertHighlights = (selected) => {
+        for (const node of [first, second, otherGroupNote]) {
+            assert.equal(row(node.key).getAttribute('aria-selected'), String(selected));
+            assert.equal(
+                row(node.key).querySelector('.note-tree-row').classList.contains('is-selected'),
+                selected,
+            );
+        }
+    };
+    await act(async () =>
+        row(second.key).dispatchEvent(
+            new window.MouseEvent('click', { bubbles: true }),
+        ),
+    );
+    assertHighlights(true);
+    assert.equal(store.selectedKey, second.key);
+    assert.equal(row(other.key).getAttribute('aria-selected'), 'false');
+    await act(async () => store.reveal(note.path));
+    assertHighlights(true);
+    assert.equal(store.selectedKey, second.key);
+    await act(async () => store.reveal(other.file.path));
+    assertHighlights(false);
+    assert.equal(row(other.key).getAttribute('aria-selected'), 'true');
     await act(async () => root.unmount());
     container.remove();
 });
