@@ -71,6 +71,15 @@ export function createTreeToolbar(
             );
         },
     );
+    const revealCurrentButton = createButton(
+        toolbar,
+        'Reveal current file',
+        'crosshair',
+        () => {
+            const file = app.workspace.getActiveFile();
+            if (file) store.reveal(file.path);
+        },
+    );
     const collapseButton = createButton(toolbar, 'Expand all', null, () => {
         const collapsing = store.expanded.size > 0;
         if (collapsing) store.expanded.clear();
@@ -140,9 +149,18 @@ export function createTreeToolbar(
             anyExpanded ? 'chevrons-down-up' : 'chevrons-up-down',
         );
         revealButton.setAttribute('aria-pressed', String(store.autoReveal));
+        revealCurrentButton.disabled = !app.workspace.getActiveFile();
     };
     const destroy = store.subscribe(update);
+    const fileOpenRef = app.workspace.on('file-open', () => update());
     update();
 
-    return { toolbar, searchRow, destroy };
+    return {
+        toolbar,
+        searchRow,
+        destroy: () => {
+            destroy();
+            app.workspace.offref(fileOpenRef);
+        },
+    };
 }
