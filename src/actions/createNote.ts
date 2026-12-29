@@ -1,4 +1,4 @@
-import { type App, type TFile } from 'obsidian';
+import { MarkdownView, type App, type TFile } from 'obsidian';
 import { linkToFile } from '../core/links';
 import { UiTarget, UiSection, type ActionDef } from './actionTypes';
 import { noteActionNotice } from './notices';
@@ -22,9 +22,40 @@ export const createNoteAction: ActionDef = {
 
         const file = await addChildNote(env.app, parent, parentKey);
         env.ui.notice(noteActionNotice('Created', [file.path]));
-        env.ui.openFile(file);
+        await env.ui.openFile(file);
+        await focusNoteName(env.app);
     },
 };
+
+export async function focusNoteName(app: App): Promise<void> {
+    await new Promise<void>((resolve) =>
+        window.requestAnimationFrame(() => resolve()),
+    );
+
+    const title = app.workspace
+        .getActiveViewOfType(MarkdownView)
+        ?.containerEl.querySelector<HTMLElement>('.inline-title');
+    if (title) {
+        title.focus();
+        const selection = title.ownerDocument.getSelection();
+        if (selection) {
+            const range = title.ownerDocument.createRange();
+            range.selectNodeContents(title);
+            selection.removeAllRanges();
+            selection.addRange(range);
+        }
+        return;
+    }
+
+    const commandManager = (
+        app as App & {
+            commands: {
+                executeCommandById(commandId: string): boolean;
+            };
+        }
+    ).commands;
+    commandManager.executeCommandById('editor:rename-file');
+}
 
 export async function addChildNote(
     app: App,

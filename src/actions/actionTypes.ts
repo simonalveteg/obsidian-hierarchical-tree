@@ -55,7 +55,7 @@ export type UiEnv = {
     };
     pickFiles(options?: { multi?: boolean }): Promise<TFile[]>;
     notice(message: string): void;
-    openFile(file: TFile): void;
+    openFile(file: TFile): Promise<void>;
     onReparented?(notes: NoteRef[], target: TFile): void;
     prepareParentChange?(note: TFile, parent: TFile): () => void;
     manageIcon(

@@ -214,8 +214,8 @@ export class NoteTreeView extends ItemView {
                             return file ? [file] : [];
                         },
                         notice: (message) => new Notice(message),
-                        openFile: (file) => {
-                            void this.app.workspace
+                        openFile: async (file) => {
+                            await this.app.workspace
                                 .getLeaf(false)
                                 .openFile(file);
                         },

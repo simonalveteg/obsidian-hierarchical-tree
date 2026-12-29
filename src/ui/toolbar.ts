@@ -1,7 +1,7 @@
 import { Notice, setIcon, type App } from 'obsidian';
 import type { TreeNode } from '../core/tree';
 import type { TreeStore } from './store';
-import { addChildNote } from '../actions/createNote';
+import { addChildNote, focusNoteName } from '../actions/createNote';
 import { noteActionNotice } from '../actions/notices';
 import { type SortControls, showSortMenu } from './menu';
 
@@ -47,7 +47,8 @@ export function createTreeToolbar(
             app.workspace
                 .getLeaf(false)
                 .openFile(file)
-                .then(() => {
+                .then(async () => {
+                    await focusNoteName(app);
                     new Notice(noteActionNotice('Created', [file.path]));
                 }),
         );

@@ -32,10 +32,6 @@ up: "[[Parent note]]"
 
 You can change the parent property in the plugin settings.
 
-## Open the tree
-
-Run **Open note tree view** from the command palette.
-
 ## AI Usage
 
 This project is 95% vibe coded. I threw together a design in Figma and started implementing it, but quickly lost the motivation to keep going and instead moved over to the cuck chair and merely instructed Copilot on how to proceed. I have brought dishonor upon my family and for that I am sorry, but at least the plugin functions the way I wanted it to.
