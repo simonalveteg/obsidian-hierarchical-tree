@@ -4,6 +4,8 @@ This plugin is an unholy amalgamation of [gr0grig/obsidian-virt-folder](https://
 
 If you create a new note as a child of an existing note, it will be placed into the same folder. If you change which parent a note has to a parent in another folder, the plugin will ask if you want to move the note into that folder. This way you keep some control of where your notes are located on the disk.
 
+![Vault image](./images/vault-image.png)
+
 ## Features
 
 - Browse your notes as a hierarchical tree
@@ -15,6 +17,8 @@ If you create a new note as a child of an existing note, it will be placed into 
 - Easily export notes and their attachments to a zip file
 - Organize notes into custom groups
 - Customize the sort order on a per-group basis
+
+![Group settings](./images/group-settings.png)
 
 ## Set a parent
 
