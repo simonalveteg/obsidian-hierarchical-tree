@@ -226,6 +226,10 @@ test('highlights every occurrence of the active note across groups', async () =>
     const second = occurrence('group:test/second/Note.md');
     const otherGroupNote = occurrence('group:other/Note.md');
     const other = file('Other');
+    const otherOccurrence = {
+        ...other,
+        key: 'group:other/Other.md',
+    };
     const groups = [
         {
             kind: 'group',
@@ -238,15 +242,16 @@ test('highlights every occurrence of the active note across groups', async () =>
             kind: 'group',
             key: 'group:other',
             group: { id: 'other', label: 'Other' },
-            children: [otherGroupNote],
+            children: [otherGroupNote, otherOccurrence],
             icon: null,
         },
     ];
     const store = new TreeStore();
     store.roots = groups;
     for (const group of groups) store.expanded.add(group.key);
+    const opened = [];
     const actions = {
-        onOpen: () => {},
+        onOpen: (file) => opened.push(file.path),
         onContextMenu: () => {},
         prepareDrag: (notes) => notes,
         canDrop: () => true,
@@ -285,6 +290,35 @@ test('highlights every occurrence of the active note across groups', async () =>
     assertHighlights(true);
     assert.equal(store.selectedKey, second.key);
     assert.equal(row(other.key).getAttribute('aria-selected'), 'false');
+    await act(async () =>
+        row(other.key).dispatchEvent(
+            new window.MouseEvent('click', { bubbles: true, shiftKey: true }),
+        ),
+    );
+    assert.deepEqual(opened, [note.path]);
+    assertHighlights(true);
+    assert.equal(row(other.key).getAttribute('aria-selected'), 'true');
+    assert.equal(row(otherOccurrence.key).getAttribute('aria-selected'), 'false');
+    assert.equal(store.selectedPath, note.path);
+    assert.equal(store.selectedKey, second.key);
+    assert.equal(store.focusedKey, other.key);
+    assert.deepEqual(
+        store.selectedNotes.map(({ key }) => key),
+        [second.key, other.key],
+    );
+    await act(async () =>
+        row(otherOccurrence.key).dispatchEvent(
+            new window.MouseEvent('click', { bubbles: true, shiftKey: true }),
+        ),
+    );
+    assertHighlights(true);
+    assert.equal(store.selectedPath, note.path);
+    assert.equal(store.selectedKey, second.key);
+    assert.equal(store.focusedKey, otherOccurrence.key);
+    assert.deepEqual(
+        store.selectedNotes.map(({ key }) => key),
+        [otherOccurrence.key],
+    );
     await act(async () => store.reveal(note.path));
     assertHighlights(true);
     assert.equal(store.selectedKey, second.key);

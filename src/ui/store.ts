@@ -203,8 +203,6 @@ export class TreeStore {
             anchorIndex < 0 ? targetIndex : Math.max(anchorIndex, targetIndex);
 
         this.selectedNotes = visibleNotes.slice(start, end + 1);
-        this.selectedPath = visibleNotes[targetIndex]!.note.file.path;
-        this.selectedKey = targetKey;
         this.focusedKey = targetKey;
         if (anchorIndex < 0) {
             this.selectionAnchorKey = targetKey;
