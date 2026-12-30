@@ -40,6 +40,7 @@ import { createTreeToolbar } from './toolbar';
 import { type SortId } from '../core/sorting';
 import Tree from './Tree';
 import { observeStickyHeaders } from './stickyHeaders';
+import type { BasesQueries } from '../core/basesQueries';
 
 export const VIEW_TYPE_NOTE_TREE = 'note-tree-view';
 
@@ -75,9 +76,10 @@ export class NoteTreeView extends ItemView {
         private readonly settings: NoteHierarchySettings,
         private readonly saveSettings: () => Promise<void>,
         private readonly openGroupSettings: (groupId: string) => void,
+        private readonly queries: BasesQueries,
     ) {
         super(leaf);
-        this.groups = createGroups(this.app, this.settings);
+        this.groups = createGroups(this.app, this.settings, this.queries);
     }
 
     getViewType() {
@@ -93,7 +95,7 @@ export class NoteTreeView extends ItemView {
     }
 
     refreshFromSettings() {
-        this.groups = createGroups(this.app, this.settings);
+        this.groups = createGroups(this.app, this.settings, this.queries);
         const groupIds = this.treeGroups().map((group) => group.id);
         if (
             groupIds.length !== this.mountedGroupIds.length ||
@@ -123,7 +125,7 @@ export class NoteTreeView extends ItemView {
     }
 
     private applySortChange() {
-        this.groups = createGroups(this.app, this.settings);
+        this.groups = createGroups(this.app, this.settings, this.queries);
         void this.saveSettings();
         this.refreshTrees();
         new Notice('Sort order updated');
@@ -155,6 +157,10 @@ export class NoteTreeView extends ItemView {
 
     async onOpen() {
         this.contentEl.empty();
+        this.register(this.queries.subscribe(() => {
+            this.refreshTrees();
+            this.scheduleSearch();
+        }));
         this.trackActiveFile(this.app.workspace.getActiveFile());
         this.store.selectedPath =
             this.app.workspace.getActiveFile()?.path ?? null;
@@ -563,7 +569,7 @@ export class NoteTreeView extends ItemView {
             files.map((file) => [
                 file.path,
                 frontmatterIcon(this.app, file) ??
-                    resolveRuleIcon(file, this.app, this.settings.iconRules, orphanPaths),
+                    resolveRuleIcon(file, this.settings.iconRules, this.queries),
             ]),
         );
         this.signatures = new Map(

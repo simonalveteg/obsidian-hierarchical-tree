@@ -4,34 +4,12 @@ export interface BuiltinGroupSettings {
     sort?: SortId;
 }
 
-export type GroupFilter = GroupFilterGroup | GroupFilterCondition;
-
-export interface GroupFilterGroup {
-    type: 'group';
-    operator: 'and' | 'or';
-    conditions: GroupFilter[];
-    exclude?: boolean;
-}
-
-export type GroupFilterCondition = (
-    | { type: 'folder'; path: string }
-    | { type: 'tag'; tag: string }
-    | { type: 'orphan' }
-    | {
-          type: 'property';
-          key: string;
-          operator: 'exists' | 'missing' | 'equals' | 'not-equals' | 'contains';
-          value?: string;
-      }
-) & { exclude?: boolean };
-
 export interface CustomGroupSettings {
     id: string;
     label: string;
     icon: string | null;
     enabled: boolean;
-    tag?: string;
-    filter?: GroupFilterGroup;
+    base: string;
     ignoreGlobalFilters?: boolean;
     includeDescendants?: boolean;
     sort?: SortId;
@@ -41,7 +19,7 @@ export interface IconRule {
     id: string;
     icon: string | null;
     enabled: boolean;
-    filter: GroupFilterGroup;
+    base: string;
 }
 
 export interface NoteHierarchySettings {
@@ -81,30 +59,28 @@ export const DEFAULT_SETTINGS: NoteHierarchySettings = {
         vault: {},
         shortcuts: {},
     },
-    groupSchemaVersion: 1,
+    groupSchemaVersion: 3,
     customGroups: [
         {
             id: 'orphans',
             label: 'Orphans',
             icon: 'circle-dot-dashed',
             enabled: true,
-            filter: {
-                type: 'group',
-                operator: 'and',
-                conditions: [{ type: 'orphan' }],
-            },
+            base: `views:
+  - type: table
+    name: Filter
+    filters:
+      and:
+        - file.backlinks.filter(list(file(value).properties.up).contains(file.asLink())).isEmpty()
+        - up.isEmpty()
+`,
         },
         {
             id: 'fleeting',
             label: 'Fleeting',
             icon: 'leaf',
             enabled: true,
-            tag: '#note/fleeting',
-            filter: {
-                type: 'group',
-                operator: 'and',
-                conditions: [{ type: 'tag', tag: '#note/fleeting' }],
-            },
+            base: 'filters: \'file.hasTag("note/fleeting")\'\n',
         },
     ],
     iconRules: [],

@@ -32,6 +32,12 @@ up: "[[Parent note]]"
 
 You can change the parent property in the plugin settings.
 
+## Bases filters
+Custom groups and icon rules use the Bases core plugin. Enable **Bases** under
+**Settings → Core plugins** and reload Hierarchical Notes. Use the embedded
+Bases filter controls in each group or icon rule.
+
+
 ## AI Usage
 
 This project is 95% vibe coded. I threw together a design in Figma and started implementing it, but quickly lost the motivation to keep going and instead moved over to the cuck chair and merely instructed Copilot on how to proceed. I have brought dishonor upon my family and for that I am sorry, but at least the plugin functions the way I wanted it to.

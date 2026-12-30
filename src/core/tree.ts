@@ -184,12 +184,18 @@ export function buildRoots(
         ? visibleOrphanPaths
         : allOrphanPathsOverride ?? findOrphanPaths(allFiles, parentIndex);
 
-    if (main.nodes.length)
+    const vaultNodes = [...main.nodes, ...main.orphans].sort((a, b) => {
+        const left = nodeFile(a)!;
+        const right = nodeFile(b)!;
+        return Number(pinnedPaths.has(right.path)) - Number(pinnedPaths.has(left.path)) ||
+            vault.compare(left, right);
+    });
+    if (vaultNodes.length)
         roots.push({
             kind: 'group',
             key: `group:${vault.id}`,
             group: vault,
-            children: main.nodes,
+            children: vaultNodes,
             icon: vault.icon,
         });
     for (const group of custom) {

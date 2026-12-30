@@ -7,7 +7,8 @@ import {
     type NoteHierarchySettings,
 } from './settings';
 import { NoteHierarchySettingTab } from './ui/settings';
-import { normalizeFilterGroup } from './core/groupFilters';
+import { BasesQueries, EMPTY_BASE, registerNotesBasesView, removeLegacyFalseFilters } from './core/basesQueries';
+import { connectBasesEditor } from './ui/basesEditor';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -25,13 +26,6 @@ function normalizeCustomGroups(value: unknown): CustomGroupSettings[] {
             id = `${id}-${Math.random().toString(36).slice(2, 8)}`;
         ids.add(id);
 
-        const legacyTag = typeof item.tag === 'string' ? item.tag : undefined;
-        const filter =
-            normalizeFilterGroup(item.filter) ??
-            (legacyTag
-                ? { type: 'group' as const, operator: 'and' as const, conditions: [{ type: 'tag' as const, tag: legacyTag }] }
-                : { type: 'group' as const, operator: 'and' as const, conditions: [] });
-
         return [{
             id,
             label: typeof item.label === 'string' && item.label.trim()
@@ -39,10 +33,9 @@ function normalizeCustomGroups(value: unknown): CustomGroupSettings[] {
                 : 'Untitled group',
             icon: typeof item.icon === 'string' && item.icon.trim() ? item.icon.trim() : null,
             enabled: typeof item.enabled === 'boolean' ? item.enabled : true,
-            filter,
+            base: typeof item.base === 'string' ? item.base : EMPTY_BASE,
             ignoreGlobalFilters: item.ignoreGlobalFilters === true,
             includeDescendants: item.includeDescendants === true,
-            ...(legacyTag ? { tag: legacyTag } : {}),
             ...(typeof item.sort === 'string' ? { sort: item.sort as CustomGroupSettings['sort'] } : {}),
         }];
     });
@@ -56,47 +49,21 @@ function normalizeIconRules(value: unknown): IconRule[] {
             id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `icon-rule-${index}`,
             icon: typeof item.icon === 'string' && item.icon.trim() ? item.icon.trim() : null,
             enabled: item.enabled !== false,
-            filter: normalizeFilterGroup(item.filter) ?? { type: 'group', operator: 'and', conditions: [] },
+            base: typeof item.base === 'string' ? item.base : EMPTY_BASE,
         }];
     });
 }
 
 export default class NoteHierarchy extends Plugin {
     settings: NoteHierarchySettings = DEFAULT_SETTINGS;
+    queries!: BasesQueries;
 
     async onload() {
         const saved =
             (await this.loadData()) as Partial<NoteHierarchySettings> | null;
-        const isLegacy = saved?.groupSchemaVersion !== 1;
         const customGroups = normalizeCustomGroups(
-            saved?.customGroups ??
-                (isLegacy ? DEFAULT_SETTINGS.customGroups.slice(1) : DEFAULT_SETTINGS.customGroups),
+            saved?.customGroups ?? DEFAULT_SETTINGS.customGroups,
         );
-        if (isLegacy) {
-            const builtin: unknown = saved?.builtinGroups;
-            const legacy = isRecord(builtin) && isRecord(builtin.orphans) ? builtin.orphans : {};
-            const filter = normalizeFilterGroup(legacy.filter);
-            let id = 'orphans';
-            let suffix = 1;
-            while (customGroups.some((group) => group.id === id)) id = `orphans-${suffix++}`;
-            customGroups.unshift({
-                id,
-                label: 'Orphans',
-                icon: 'circle-dot-dashed',
-                enabled: true,
-                filter: {
-                    type: 'group',
-                    operator: 'and',
-                    conditions: [
-                        { type: 'orphan' },
-                        ...(filter ? [filter] : []),
-                    ],
-                },
-                ...(typeof legacy.sort === 'string'
-                    ? { sort: legacy.sort as CustomGroupSettings['sort'] }
-                    : {}),
-            });
-        }
         this.settings = {
             ...DEFAULT_SETTINGS,
             ...saved,
@@ -153,11 +120,29 @@ export default class NoteHierarchy extends Plugin {
                     ...saved?.builtinGroups?.shortcuts,
                 },
             },
-            groupSchemaVersion: 1,
+            groupSchemaVersion: 3,
             customGroups,
             iconRules: normalizeIconRules(saved?.iconRules),
         };
-        if (saved && isLegacy) await this.saveData(this.settings);
+        if (saved && saved.groupSchemaVersion !== 3) {
+            if (saved.groupSchemaVersion === 2) {
+                for (const item of [...this.settings.customGroups, ...this.settings.iconRules]) {
+                    try {
+                        item.base = removeLegacyFalseFilters(item.base);
+                    } catch (error) {
+                        console.error('Could not update a Bases filter', item.id, error);
+                        new Notice('A filter could not be updated and was left unchanged.');
+                    }
+                }
+            } else {
+                new Notice('Group and icon filters must be rewritten using Bases syntax.');
+            }
+            await this.saveData(this.settings);
+        }
+
+        this.queries = this.addChild(new BasesQueries(this.app, registerNotesBasesView(this)));
+        this.registerMarkdownPostProcessor(connectBasesEditor, -1000);
+        this.syncQueries();
 
         this.registerEvent(
             this.app.vault.on('rename', (file, oldPath) => {
@@ -191,6 +176,7 @@ export default class NoteHierarchy extends Plugin {
                     this.settings,
                     () => this.saveData(this.settings),
                     (groupId) => settingsTab.openGroup(groupId),
+                    this.queries,
                 ),
         );
 
@@ -206,6 +192,19 @@ export default class NoteHierarchy extends Plugin {
                 new Notice('Could not open hierarchical notes view');
             });
         });
+    }
+
+    syncQueries(): void {
+        this.queries.sync([
+            ...this.settings.customGroups.filter((group) => group.enabled).map((group) => ({
+                id: `group:${group.id}`,
+                base: group.base,
+            })),
+            ...this.settings.iconRules.filter((rule) => rule.enabled && rule.icon).map((rule) => ({
+                id: `icon:${rule.id}`,
+                base: rule.base,
+            })),
+        ]);
     }
 
     async addStartupView() {

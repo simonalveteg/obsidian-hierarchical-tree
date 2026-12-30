@@ -1,4 +1,5 @@
 import {
+    Component,
     FuzzySuggestModal,
     getAllTags,
     Notice,
@@ -7,46 +8,18 @@ import {
     Setting,
     TFolder,
     type App,
-    type TFile,
     setIcon,
 } from 'obsidian';
 import type {
     CustomGroupSettings,
-    GroupFilterCondition,
-    GroupFilterGroup,
     NoteHierarchySettings,
 } from '../settings';
-import { matchesGroupFilter } from '../core/groupFilters';
-import { buildParentIndex, findOrphanPaths } from '../core/notes';
 import { isNoteHidden } from '../core/exclusions';
 import { IconModal } from './IconModal';
-import { FilterEditor } from './filterEditor';
 import { NoteTreeView, VIEW_TYPE_NOTE_TREE } from './view';
-
-function describeFilter(filter: GroupFilterGroup | GroupFilterCondition): string {
-    let description: string;
-    if (filter.type === 'folder') description = `folder is ${filter.path || 'vault root'}`;
-    else if (filter.type === 'tag') description = `tag ${filter.tag}`;
-    else if (filter.type === 'orphan') description = 'orphaned note';
-    else if (filter.type === 'property') {
-        const base = `${filter.key || 'property'} ${filter.operator.replace('-', ' ')}`;
-        description = filter.operator === 'exists' || filter.operator === 'missing'
-            ? base
-            : `${base} ${filter.value ?? ''}`.trim();
-    } else {
-        const parts = filter.conditions.map(describeFilter).filter(Boolean);
-        const joined = parts.join(filter.operator === 'and' ? ' and ' : ' or ');
-        description = parts.length > 1 ? `(${joined})` : joined;
-    }
-    return filter.exclude ? `not ${description || 'all notes'}` : description;
-}
-
-function usesOrphanCondition(filter: GroupFilterGroup): boolean {
-    return filter.conditions.some((condition) =>
-        condition.type === 'orphan' ||
-        (condition.type === 'group' && usesOrphanCondition(condition)),
-    );
-}
+import { EMPTY_BASE, type BasesQueries } from '../core/basesQueries';
+import { renderBasesEditor } from './basesEditor';
+import { renderNativeBasesFilters } from './nativeBasesFilters';
 
 class ValuePickerModal extends FuzzySuggestModal<string> {
     private chosen = false;
@@ -87,28 +60,56 @@ class ValuePickerModal extends FuzzySuggestModal<string> {
 export class NoteHierarchySettingTab extends PluginSettingTab {
     private customGroupsContainer: HTMLElement | null = null;
     private readonly collapsedGroups = new Set<string>();
-    private readonly filterEditor: FilterEditor;
     private saveQueue: Promise<void> = Promise.resolve();
     private filterInputTimer: number | undefined;
     private readonly pendingFilterChanges = new Set<() => void>();
+    private readonly querySubscriptions = new Set<() => void>();
+    private readonly baseEditors = new Map<string, { owner: Component; timer?: number }>();
 
     constructor(
         app: App,
         private readonly plugin: Plugin & {
             settings: NoteHierarchySettings;
+            queries: BasesQueries;
+            syncQueries(): void;
         },
         private readonly pluginId: string,
     ) {
         super(app, plugin);
-        this.filterEditor = new FilterEditor(
-            () => this.saveAndRefresh(),
-            (onChange) => this.scheduleFilterInputSave(onChange),
-            (onChoose, onCancel) => this.chooseGroupFolder(onChoose, onCancel),
-            (onChoose, onCancel) => this.chooseGroupTag(onChoose, onCancel),
-        );
+        plugin.register(() => {
+            window.clearTimeout(this.filterInputTimer);
+            this.clearQuerySubscriptions();
+            this.clearBaseEditors();
+        });
     }
 
     display(): void {}
+
+    hide(): void {
+        this.clearQuerySubscriptions();
+        this.clearBaseEditors();
+        super.hide();
+    }
+
+    private clearQuerySubscriptions(): void {
+        for (const unsubscribe of this.querySubscriptions) unsubscribe();
+        this.querySubscriptions.clear();
+    }
+
+    private clearBaseEditors(prefix = ''): void {
+        for (const id of this.baseEditors.keys()) {
+            if (!id.startsWith(prefix)) continue;
+            this.clearBaseEditor(id);
+        }
+    }
+
+    private clearBaseEditor(id: string): void {
+        const editor = this.baseEditors.get(id);
+        if (!editor) return;
+        window.clearTimeout(editor.timer);
+        this.plugin.removeChild(editor.owner);
+        this.baseEditors.delete(id);
+    }
 
     openGroup(groupId?: string): void {
         const settingApp = this.app as App & {
@@ -140,7 +141,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             label: 'New group',
             icon: null,
             enabled: true,
-            filter: { type: 'group' as const, operator: 'and' as const, conditions: [] },
+            base: EMPTY_BASE,
         };
         this.plugin.settings.customGroups.push(group);
         void this.saveAndRefresh().then((saved) => {
@@ -277,9 +278,8 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
     }
 
     private renderIconRules(container: HTMLElement): void {
+        this.clearBaseEditors('icon:');
         const rules = this.plugin.settings.iconRules;
-        const files = this.app.vault.getMarkdownFiles();
-        const orphanPaths = rules.length ? this.orphanPaths(files) : new Set<string>();
         const toolbar = container.createDiv({ cls: 'note-hierarchy-custom-groups-toolbar' });
         const heading = toolbar.createDiv({
             cls: 'setting-item-info note-hierarchy-custom-groups-heading',
@@ -296,7 +296,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                     id: `icon-rule-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
                     icon: null,
                     enabled: true,
-                    filter: { type: 'group', operator: 'and', conditions: [] },
+                    base: EMPTY_BASE,
                 });
                 void this.saveAndUpdateDefinitions();
             });
@@ -350,14 +350,6 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                 }),
             );
 
-            const count = header.createSpan({ cls: 'note-hierarchy-icon-rule-count' });
-            const updateCount = (candidateFiles: TFile[], orphans: ReadonlySet<string>) => {
-                const matches = candidateFiles.filter((file) =>
-                    matchesGroupFilter(file, this.app, rule.filter, orphans)).length;
-                count.setText(`${matches} direct ${matches === 1 ? 'match' : 'matches'}`);
-            };
-            updateCount(files, orphanPaths);
-
             const deleteButton = header.createEl('button', {
                 cls: 'clickable-icon note-hierarchy-group-delete',
                 attr: { type: 'button', 'aria-label': 'Delete icon rule' },
@@ -369,13 +361,10 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             });
 
             const body = card.createDiv({ cls: 'note-hierarchy-group-body' });
-            this.filterEditor.render(
+            this.renderBaseEditor(
                 body.createDiv({ cls: 'note-hierarchy-group-filter' }),
-                rule.filter,
-                () => {
-                    const currentFiles = this.app.vault.getMarkdownFiles();
-                    updateCount(currentFiles, this.orphanPaths(currentFiles));
-                },
+                rule,
+                `icon:${rule.id}`,
             );
         });
     }
@@ -386,6 +375,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
     }
 
     private renderGroups(container: HTMLElement): void {
+        this.clearBaseEditors('group:');
         this.customGroupsContainer = container;
         const toolbar = container.createDiv({ cls: 'note-hierarchy-custom-groups-toolbar' });
         const heading = toolbar.createDiv({
@@ -503,15 +493,6 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             void this.saveAndUpdateDefinitions();
         });
 
-        group.filter ??= {
-            type: 'group',
-            operator: 'and',
-            conditions: group.tag
-                ? [{ type: 'tag', tag: group.tag }]
-                : [],
-        };
-        const filter = group.filter;
-
         const chevron = header.createEl('button', {
             cls: 'clickable-icon note-hierarchy-group-collapse',
             attr: { type: 'button' },
@@ -527,25 +508,18 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             chevron.setAttribute('aria-label', label);
             chevron.setAttribute('aria-expanded', String(!collapsed));
             setIcon(chevron, collapsed ? 'chevron-right' : 'chevron-down');
-            if (collapsed) summary.setText(this.summarizeGroup(group, filter));
+            if (collapsed) summary.setText(group.label || 'Untitled');
         };
+        let showEditor = () => {};
         chevron.addEventListener('click', () => {
             if (!this.collapsedGroups.delete(group.id)) this.collapsedGroups.add(group.id);
             applyCollapsed();
+            if (!this.collapsedGroups.has(group.id)) showEditor();
         });
         applyCollapsed();
 
         const filterSection = body.createDiv({ cls: 'note-hierarchy-group-filter' });
-        const count = filterSection.createSpan({
-            cls: 'note-hierarchy-filter-count',
-            attr: { 'aria-live': 'polite' },
-        });
-        const updateCount = () => {
-            const matches = this.countGroupMatches(group, filter);
-            count.setText(`${matches} direct ${matches === 1 ? 'match' : 'matches'}`);
-        };
-        updateCount();
-        this.filterEditor.render(filterSection, filter, updateCount, count);
+        showEditor = this.renderBaseEditor(filterSection, group, `group:${group.id}`, group);
 
         const options = body.createEl('details', { cls: 'note-hierarchy-group-advanced' });
         options.createEl('summary', { text: 'Options' });
@@ -557,7 +531,6 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             .addToggle((toggle) =>
                 toggle.setValue(group.ignoreGlobalFilters ?? false).onChange((ignore) => {
                     group.ignoreGlobalFilters = ignore;
-                    updateCount();
                     void this.saveAndRefresh();
                 }),
             );
@@ -574,73 +547,159 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             );
     }
 
-    private summarizeGroup(group: CustomGroupSettings, filter: GroupFilterGroup): string {
-        const count = this.countGroupMatches(group, filter);
-        const conditions = describeFilter(filter);
-        return [
-            group.label || 'Untitled',
-            conditions || 'all notes',
-            `${count} direct ${count === 1 ? 'match' : 'matches'}`,
-        ].join(' · ');
-    }
-
-    private countGroupMatches(group: CustomGroupSettings, filter: GroupFilterGroup): number {
-        const allFiles = this.app.vault.getMarkdownFiles();
-        const files = group.ignoreGlobalFilters ? allFiles : allFiles.filter((file) =>
-            !isNoteHidden(
-                this.app,
-                file,
-                this.plugin.settings.includedFolders,
-                this.plugin.settings.includedTags,
-                this.plugin.settings.excludedFolders,
-                this.plugin.settings.excludedTags,
-            ),
-        );
-        const orphanPaths = usesOrphanCondition(filter)
-            ? findOrphanPaths(
-                  files,
-                  buildParentIndex(this.app, allFiles, this.plugin.settings.parentKey),
-              )
-            : new Set<string>();
-        return files
-            .filter((file) => matchesGroupFilter(file, this.app, filter, orphanPaths)).length;
-    }
-
-    private orphanPaths(files: TFile[]): Set<string> {
-        return findOrphanPaths(
-            files,
-            buildParentIndex(this.app, files, this.plugin.settings.parentKey),
-        );
-    }
-
-    private chooseGroupFolder(onChoose: (path: string) => void, onCancel?: () => void): void {
-        const folders = this.app.vault
-            .getAllLoadedFiles()
-            .filter((file): file is TFolder => file instanceof TFolder)
-            .map((folder) => folder.path)
-            .concat('')
-            .sort((left, right) => left.localeCompare(right));
-        new ValuePickerModal(this.app, 'Choose a folder', folders, onChoose, onCancel).open();
-    }
-
-    private chooseGroupTag(onChoose: (tag: string) => void, onCancel?: () => void): void {
-        const tags = new Set<string>();
-        for (const file of this.app.vault.getMarkdownFiles()) {
-            const cache = this.app.metadataCache.getFileCache(file);
-            for (const tag of cache ? getAllTags(cache) ?? [] : []) tags.add(tag);
-        }
-        if (tags.size === 0) {
-            new Notice('No tags found in this vault');
-            onCancel?.();
-            return;
-        }
-        new ValuePickerModal(
-            this.app,
-            'Choose a tag',
-            [...tags].sort((left, right) => left.localeCompare(right)),
-            onChoose,
-            onCancel,
-        ).open();
+    private renderBaseEditor(
+        container: HTMLElement,
+        target: { base: string },
+        id: string,
+        group?: CustomGroupSettings,
+    ): () => void {
+        container.classList.add('note-hierarchy-settings-bases');
+        let active = true;
+        const visual = container.createDiv({ cls: 'note-hierarchy-bases-visual' });
+        const inline = container.createDiv({ cls: 'note-hierarchy-bases-inline' });
+        const warning = container.createDiv({
+            cls: 'note-hierarchy-filter-empty',
+            attr: { 'aria-live': 'polite' },
+            text: 'Loading filter editor...',
+        });
+        const yaml = container.createEl('details');
+        yaml.hidden = true;
+        yaml.createEl('summary', { text: 'Edit Bases YAML' });
+        const editor = yaml.createEl('textarea', {
+            cls: 'note-hierarchy-bases-editor',
+            attr: { 'aria-label': 'Bases filter YAML', rows: '5', spellcheck: 'false' },
+        });
+        editor.value = target.base;
+        const draw = () => {
+            if (!active || !container.isConnected) return;
+            this.clearBaseEditor(id);
+            visual.replaceChildren();
+            inline.replaceChildren();
+            visual.classList.remove('is-inline');
+            visual.removeAttribute('inert');
+            inline.removeAttribute('inert');
+            yaml.hidden = true;
+            warning.setText('Loading filter editor...');
+            const owner = this.plugin.addChild(new Component());
+            const current = { owner };
+            this.baseEditors.set(id, current);
+            const root = visual.createDiv();
+            const popup = renderBasesEditor(this.app, target.base, root, owner, (source) => {
+                if (this.baseEditors.get(id) !== current) return;
+                target.base = source;
+                editor.value = source;
+                warning.setText('');
+                this.scheduleFilterInputSave();
+            }, (message) => {
+                if (this.baseEditors.get(id) !== current) return;
+                warning.setText(message);
+            }).then(
+                (canSave) => ({ canSave, error: '' }),
+                (error: unknown) => ({
+                    canSave: false,
+                    error: error instanceof Error ? error.message : String(error),
+                }),
+            );
+            void (async () => {
+                const nativeOwner = owner.addChild(new Component());
+                try {
+                    await renderNativeBasesFilters(this.app, () => target.base, inline, nativeOwner, (source) => {
+                        if (this.baseEditors.get(id) !== current) return;
+                        target.base = source;
+                        editor.value = source;
+                        this.scheduleFilterInputSave();
+                    }, (message) => {
+                        if (this.baseEditors.get(id) === current) warning.setText(message);
+                    });
+                    if (this.baseEditors.get(id) === current) {
+                        visual.classList.add('is-inline');
+                        warning.setText('');
+                    }
+                } catch (error) {
+                    owner.removeChild(nativeOwner);
+                    inline.replaceChildren();
+                    if (this.baseEditors.get(id) !== current) return;
+                    const message = error instanceof Error ? error.message : String(error);
+                    yaml.hidden = false;
+                    warning.setText(`Inline filters are unavailable. Loading the filter popup: ${message}`);
+                    let timer = 0;
+                    const fallback = await Promise.race([
+                        popup,
+                        new Promise<{ canSave: boolean; error: string }>((resolve) => {
+                            timer = window.setTimeout(() => resolve({
+                                canSave: false,
+                                error: 'The filter popup did not initialize.',
+                            }), 5000);
+                            owner.register(() => window.clearTimeout(timer));
+                        }),
+                    ]);
+                    window.clearTimeout(timer);
+                    if (this.baseEditors.get(id) !== current) return;
+                    if (fallback.canSave) {
+                        warning.setText(`Inline filters are unavailable. Use the filter popup instead: ${message}`);
+                    } else {
+                        visual.setAttribute('inert', '');
+                        warning.setText(`Inline filters are unavailable, and the popup cannot save edits here. Use the YAML editor instead: ${fallback.error || message}`);
+                        yaml.open = true;
+                    }
+                }
+            })();
+        };
+        const showEditor = () => {
+            if (active && !this.baseEditors.has(id)) draw();
+        };
+        editor.addEventListener('input', () => {
+            target.base = editor.value;
+            this.scheduleFilterInputSave();
+            visual.setAttribute('inert', '');
+            inline.setAttribute('inert', '');
+            warning.setText('Updating the Bases editor...');
+            if (!this.baseEditors.has(id)) draw();
+            const current = this.baseEditors.get(id);
+            if (current) {
+                window.clearTimeout(current.timer);
+                current.timer = window.setTimeout(draw, 400);
+            }
+        });
+        const status = container.createDiv({
+            cls: 'note-hierarchy-filter-count',
+            attr: { 'aria-live': 'polite' },
+        });
+        const update = () => {
+            if (!container.isConnected) {
+                unsubscribe();
+                return;
+            }
+            const state = this.plugin.queries.get(id);
+            if (!state) {
+                status.setText('Enable this item to run its query.');
+            } else if (state.error) {
+                status.setText(`Bases error: ${state.error}`);
+            } else if (state.pending) {
+                status.setText('Running query...');
+            } else {
+                const files = this.app.vault.getMarkdownFiles().filter((file) =>
+                    state.paths.has(file.path) && (!group || group.ignoreGlobalFilters ||
+                        !isNoteHidden(this.app, file,
+                            this.plugin.settings.includedFolders, this.plugin.settings.includedTags,
+                            this.plugin.settings.excludedFolders, this.plugin.settings.excludedTags)),
+                );
+                status.setText(`${files.length} direct ${files.length === 1 ? 'match' : 'matches'}`);
+            }
+        };
+        const stop = this.plugin.queries.subscribe(update);
+        const unsubscribe = () => {
+            active = false;
+            stop();
+            this.querySubscriptions.delete(unsubscribe);
+        };
+        this.querySubscriptions.add(unsubscribe);
+        window.setTimeout(update, 0);
+        if (!group || !this.collapsedGroups.has(group.id))
+            window.setTimeout(() => {
+                if (container.isConnected) showEditor();
+            }, 0);
+        return showEditor;
     }
 
     private renderFilterSetting(
@@ -790,6 +849,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
         );
         this.saveQueue = save.then(() => undefined);
         if (!await save) return false;
+        this.plugin.syncQueries();
         for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_NOTE_TREE))
             if (leaf.view instanceof NoteTreeView)
                 leaf.view.refreshFromSettings();

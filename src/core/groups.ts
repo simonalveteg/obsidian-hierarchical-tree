@@ -2,7 +2,7 @@ import { App, type TFile } from 'obsidian';
 import { getComparator } from './sorting';
 import type { CustomGroupSettings, NoteHierarchySettings } from '../settings';
 import { SortType, SORT_OPTIONS } from './sorting';
-import { matchesGroupFilter } from './groupFilters';
+import type { BasesQueries } from './basesQueries';
 
 export class TreeGroup {
     constructor(
@@ -31,21 +31,13 @@ function createTagGroup(
     s: CustomGroupSettings,
     app: App,
     settings: NoteHierarchySettings,
+    queries?: BasesQueries,
 ): TreeGroup {
-    const filter =
-        s.filter ??
-        (s.tag
-            ? {
-                  type: 'group' as const,
-                  operator: 'and' as const,
-                  conditions: [{ type: 'tag' as const, tag: s.tag }],
-              }
-            : { type: 'group' as const, operator: 'and' as const, conditions: [] });
     return new TreeGroup(
         s.id,
         s.label,
         s.icon,
-        (file, app, orphanPaths) => matchesGroupFilter(file, app, filter, orphanPaths),
+        (file) => queries?.get(`group:${s.id}`)?.paths.has(file.path) ?? false,
         getComparator(s.sort ?? settings.defaultSort, app, settings),
         s.ignoreGlobalFilters ?? false,
         s.includeDescendants ?? false,
@@ -54,7 +46,8 @@ function createTagGroup(
 
 export function createGroups(
     app: App,
-    settings: NoteHierarchySettings): GroupSet {
+    settings: NoteHierarchySettings,
+    queries?: BasesQueries): GroupSet {
     const { defaultSort, builtinGroups } = settings;
     return {
         shortcuts: settings.showShortcuts
@@ -85,6 +78,6 @@ export function createGroups(
         ),
         custom: settings.customGroups
             .filter((g) => g.enabled)
-            .map((g) => createTagGroup(g, app, settings)),
+            .map((g) => createTagGroup(g, app, settings, queries)),
     };
 }
