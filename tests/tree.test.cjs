@@ -1067,9 +1067,16 @@ test('pinned notes sort first under every parent and at group roots', () => {
         for (const parent of root.children) {
             assert.deepEqual(
                 names(parent.children),
-                root.group.id === 'all' ? ['Zeta', 'Beta', 'Alpha'] : ['Beta', 'Zeta', 'Alpha'],
+                root.group.id === 'vault'
+                    ? ['Beta', 'Zeta', 'Alpha']
+                    : root.group.id === 'all'
+                      ? ['Zeta', 'Beta', 'Alpha']
+                      : ['Beta', 'Zeta', 'Alpha'],
             );
-            assert.deepEqual(parent.children.map((child) => child.pinned), [true, true, false]);
+            assert.deepEqual(
+                parent.children.map((child) => child.pinned),
+                [true, true, false],
+            );
         }
         assert.equal(root.children[0].pinned, true);
     }

@@ -161,14 +161,14 @@ test('live Bases results drive groups and icon rules, and replaced queries canno
     queries.unload();
 });
 
-test('isolated notes remain visible in the vault without an orphan filter', () => {
+test('childless notes are omitted from the vault tree', () => {
     const note = { path: 'alone.md', basename: 'alone', stat: { ctime: 0, mtime: 0 } };
     const settings = structuredClone(DEFAULT_SETTINGS);
     settings.showShortcuts = false;
     settings.customGroups = [];
     const app = { vault: { getName: () => 'Vault' } };
     const roots = buildRoots(app, [note], new Map(), new Map(), createGroups(app, settings));
-    assert.equal(roots.find((root) => root.group.id === 'vault').children[0].file, note);
+    assert.equal(roots.find((root) => root.group.id === 'vault'), undefined);
 });
 
 test('invalid queries and disabled Bases report errors instead of matching notes', async () => {

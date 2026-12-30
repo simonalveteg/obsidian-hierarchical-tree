@@ -184,7 +184,7 @@ export function buildRoots(
         ? visibleOrphanPaths
         : allOrphanPathsOverride ?? findOrphanPaths(allFiles, parentIndex);
 
-    const vaultNodes = [...main.nodes, ...main.orphans].sort((a, b) => {
+    const vaultNodes = main.nodes.sort((a, b) => {
         const left = nodeFile(a)!;
         const right = nodeFile(b)!;
         return Number(pinnedPaths.has(right.path)) - Number(pinnedPaths.has(left.path)) ||
