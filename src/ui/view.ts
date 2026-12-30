@@ -771,7 +771,10 @@ export class NoteTreeView extends ItemView {
         this.store.searchResults = results;
         const firstResult = [...results.values()].flat()[0];
         this.store.focusedKey = firstResult?.node.key ?? null;
-        this.setSearchStatus(firstResult ? '' : 'No matching notes');
+        const matchCount = matchPriorities.size;
+        this.setSearchStatus(
+            `${matchCount} matching ${matchCount === 1 ? 'note' : 'notes'}`,
+        );
     }
 
     private setSearchStatus(message: string) {

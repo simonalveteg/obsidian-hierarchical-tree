@@ -96,7 +96,14 @@ export function createTreeToolbar(
         cls: 'note-tree-search',
         attr: { hidden: '' },
     });
-    const searchInput = searchRow.createEl('input', {
+    const searchControl = searchRow.createDiv({
+        cls: 'note-tree-search-control',
+    });
+    const searchIcon = searchControl.createSpan({
+        cls: 'note-tree-search-icon',
+    });
+    setIcon(searchIcon, 'search');
+    const searchInput = searchControl.createEl('input', {
         cls: 'note-tree-search-input',
         attr: {
             type: 'search',
@@ -104,11 +111,14 @@ export function createTreeToolbar(
             'aria-label': 'Search note titles and contents',
         },
     });
-    const clearButton = createButton(searchRow, 'Clear search', 'x', () => {
+    const clearButton = createButton(searchControl, 'Clear search', 'x', () => {
         searchInput.value = '';
+        clearButton.hidden = true;
         onSearchChange('', searchOpen);
         searchInput.focus();
     });
+    clearButton.classList.add('note-tree-search-clear');
+    clearButton.hidden = true;
     let searchOpen = false;
 
     function setSearchOpen(open: boolean) {
@@ -123,13 +133,15 @@ export function createTreeToolbar(
             window.requestAnimationFrame(() => searchInput.focus());
         } else {
             searchInput.value = '';
+            clearButton.hidden = true;
             onSearchChange('', false);
         }
     }
 
-    searchInput.addEventListener('input', () =>
-        onSearchChange(searchInput.value, true),
-    );
+    searchInput.addEventListener('input', () => {
+        clearButton.hidden = !searchInput.value;
+        onSearchChange(searchInput.value, true);
+    });
     searchInput.addEventListener('keydown', (event) => {
         if (event.key === 'Escape') {
             event.preventDefault();
@@ -137,8 +149,6 @@ export function createTreeToolbar(
             searchButton.focus();
         }
     });
-    clearButton.hidden = false;
-
     const update = () => {
         const anyExpanded = store.expanded.size > 0;
         collapseButton.setAttribute(

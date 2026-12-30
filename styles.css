@@ -32,15 +32,65 @@
     display: none;
 }
 
-.note-tree-search-input {
+.note-tree-search-control {
+    position: relative;
     flex: 1 1 auto;
     min-width: 0;
+}
+
+.note-tree-search-control > .note-tree-search-input {
+    width: 100%;
+    padding-inline-start: calc(
+        var(--size-4-2) + var(--icon-s) + var(--size-2-2)
+    );
+    padding-inline-end: calc(24px + var(--size-2-2));
+}
+
+.note-tree-search-input::-webkit-search-cancel-button {
+    display: none;
+}
+
+.note-tree-search-icon {
+    position: absolute;
+    inset-inline-start: var(--size-4-2);
+    top: 50%;
+    display: flex;
+    color: var(--text-muted);
+    transform: translateY(calc(-50% + 1px));
+    pointer-events: none;
+}
+
+.note-tree-search-icon svg {
+    width: var(--icon-s);
+    height: var(--icon-s);
+}
+
+.note-tree-search-clear {
+    position: absolute;
+    inset-inline-end: var(--size-2-2);
+    top: 50%;
+    display: flex;
+    width: 24px;
+    height: 24px;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    transform: translateY(-50%);
+}
+
+.note-tree-search-clear[hidden] {
+    display: none;
+}
+
+.note-tree-search-clear svg {
+    width: var(--icon-s);
+    height: var(--icon-s);
 }
 
 .note-tree-search-status {
     padding-inline: var(--size-4-3);
     color: var(--text-muted);
-    font-size: var(--font-ui-small);
+    font-size: var(--font-ui-smaller);
 }
 
 .note-hierarchy-exclusion-setting .setting-item-info {

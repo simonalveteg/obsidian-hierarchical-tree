@@ -19,6 +19,9 @@ prototype.createEl = function (tag, options = {}) {
 prototype.createDiv = function (options) {
     return this.createEl('div', options);
 };
+prototype.createSpan = function (options) {
+    return this.createEl('span', options);
+};
 
 const transformed = esbuild.transformSync(
     require('node:fs').readFileSync('src/ui/toolbar.ts', 'utf8'),
@@ -46,10 +49,11 @@ new Function('require', 'module', 'exports', transformed.code)(
 );
 const { createTreeToolbar } = compiled.exports;
 
-test('manually reveals the open file and disables the button when no file is open', () => {
+test('toolbar search icons and reveal controls work', () => {
     let activeFile = null;
     const listeners = new Map();
     const revealed = [];
+    const searchChanges = [];
     const store = {
         autoReveal: false,
         expanded: new Set(),
@@ -72,11 +76,25 @@ test('manually reveals the open file and disables the button when no file is ope
         container,
         store,
         {},
-        () => {},
+        (query, open) => searchChanges.push({ query, open }),
     );
     const revealButton = container.querySelector(
         '[aria-label="Reveal current file"]',
     );
+    const searchInput = container.querySelector('.note-tree-search-input');
+    const searchIcon = container.querySelector('.note-tree-search-icon');
+    const clearButton = container.querySelector('[aria-label="Clear search"]');
+
+    assert.equal(searchIcon.getAttribute('data-icon'), 'search');
+    assert.equal(clearButton.getAttribute('data-icon'), 'x');
+    assert.ok(clearButton.hidden);
+    searchInput.value = 'hello';
+    searchInput.dispatchEvent(new dom.window.Event('input'));
+    assert.equal(clearButton.hidden, false);
+    assert.deepEqual(searchChanges.at(-1), { query: 'hello', open: true });
+    clearButton.click();
+    assert.ok(clearButton.hidden);
+    assert.deepEqual(searchChanges.at(-1), { query: '', open: false });
 
     assert.ok(revealButton.disabled);
     assert.equal(revealButton.getAttribute('data-icon'), 'crosshair');
