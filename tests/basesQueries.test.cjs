@@ -187,7 +187,37 @@ test('invalid queries and disabled Bases report errors instead of matching notes
     unavailable.sync([{ id: 'group:bad', base: '{}' }]);
     assert.match(unavailable.get('group:bad').error, /Enable the Bases core plugin/);
     assert.equal(unavailable.get('group:bad').paths.size, 0);
+    unavailable.refresh();
+    assert.match(unavailable.get('group:bad').error, /Enable the Bases core plugin/);
     unavailable.unload();
+});
+
+test('refresh reruns current queries and ignores updates from the old views', async () => {
+    rendered.length = 0;
+    registerNotesBasesView({
+        registerBasesView(id, registration) {
+            createView = registration.factory;
+            return true;
+        },
+    });
+    const queries = new BasesQueries({}, true);
+    queries.load();
+    queries.sync([{ id: 'group:work', base: '{}' }, { id: 'icon:rule', base: '{}' }]);
+    await tick();
+    const old = rendered[0].view;
+    old.data.data = [{ file: { path: 'old.md', extension: 'md' } }];
+    old.onDataUpdated();
+    queries.refresh();
+    assert.equal(queries.get('group:work').pending, true);
+    old.onDataUpdated();
+    assert.equal(queries.get('group:work').pending, true);
+    await tick();
+    assert.equal(rendered.length, 4);
+    rendered[2].view.data.data = [{ file: { path: 'new.md', extension: 'md' } }];
+    rendered[2].view.onDataUpdated();
+    assert.deepEqual([...queries.get('group:work').paths], ['new.md']);
+    assert.equal(queries.get('icon:rule').pending, true);
+    queries.unload();
 });
 
 test('query applies the view filter as well as the global filter, without preview limits', async () => {

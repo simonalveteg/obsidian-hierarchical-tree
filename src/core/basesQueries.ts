@@ -202,6 +202,17 @@ export class BasesQueries extends Component {
         return this.states.get(id);
     }
 
+    refresh(): void {
+        if (!this.available || !this.host) return;
+        const definitions = Array.from(this.queries, ([id, current]) => ({
+            id,
+            base: current.source,
+        }));
+        for (const { query } of this.queries.values()) this.removeChild(query);
+        this.queries.clear();
+        this.sync(definitions);
+    }
+
     sync(definitions: QueryDefinition[]): void {
         const wanted = new Map(definitions.map((definition) => [definition.id, definition.base]));
         for (const [id, current] of this.queries) {

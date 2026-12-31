@@ -58,6 +58,7 @@ function normalizeIconRules(value: unknown): IconRule[] {
 export default class NoteHierarchy extends Plugin {
     settings: NoteHierarchySettings = DEFAULT_SETTINGS;
     queries!: BasesQueries;
+    private queriesReady = false;
 
     async onload() {
         const saved =
@@ -154,7 +155,17 @@ export default class NoteHierarchy extends Plugin {
 
         this.queries = this.addChild(new BasesQueries(this.app, registerNotesBasesView(this)));
         this.registerMarkdownPostProcessor(connectBasesEditor, -1000);
-        this.syncQueries();
+        let active = true;
+        let resolved = false;
+        this.register(() => {
+            active = false;
+            this.queriesReady = false;
+        });
+        this.registerEvent(this.app.metadataCache.on('resolved', () => {
+            if (resolved) return;
+            resolved = true;
+            if (this.queriesReady) this.queries.refresh();
+        }));
 
         this.registerEvent(
             this.app.vault.on('rename', (file, oldPath) => {
@@ -199,6 +210,9 @@ export default class NoteHierarchy extends Plugin {
         });
 
         this.app.workspace.onLayoutReady(() => {
+            if (!active) return;
+            this.queriesReady = true;
+            this.syncQueries();
             void this.addStartupView().catch((error: unknown) => {
                 console.error('Could not open hierarchical notes view', error);
                 new Notice('Could not open hierarchical notes view');
@@ -207,6 +221,7 @@ export default class NoteHierarchy extends Plugin {
     }
 
     syncQueries(): void {
+        if (!this.queriesReady) return;
         this.queries.sync([
             ...this.settings.customGroups.filter((group) => group.enabled).map((group) => ({
                 id: `group:${group.id}`,

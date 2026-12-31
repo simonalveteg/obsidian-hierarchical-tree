@@ -15,6 +15,7 @@ class Plugin {
     }
 
     registerEvent() {}
+    register(cleanup) { this.cleanup = cleanup; }
     addSettingTab() {}
     registerView() {}
     addCommand() {}
@@ -46,7 +47,10 @@ const modules = {
     './ui/settings': { NoteHierarchySettingTab: class {} },
     './ui/basesEditor': { connectBasesEditor() {} },
     './core/basesQueries': {
-        BasesQueries: class { sync(definitions) { this.definitions = definitions; } },
+        BasesQueries: class {
+            sync(definitions) { this.definitions = definitions; }
+            refresh() { this.refreshes = (this.refreshes ?? 0) + 1; }
+        },
         EMPTY_BASE: 'filters: "true"\n',
         removeLegacyFalseFilters: (source) => {
             if (source === 'invalid') throw new Error('Invalid filter');
@@ -68,8 +72,57 @@ new Function('require', 'module', 'exports', transformed.code)(
 const NoteHierarchy = compiled.exports.default;
 
 function makeApp(workspace) {
-    return { workspace, vault: { on: () => ({}) } };
+    const metadataCache = {
+        on: (event, callback) => {
+            assert.equal(event, 'resolved');
+            metadataCache.resolved = callback;
+            return {};
+        },
+    };
+    return { workspace, metadataCache, vault: { on: () => ({}) } };
 }
+
+test('starts current queries when the layout is ready and refreshes once after metadata resolves', async () => {
+    let ready;
+    const app = makeApp({
+        onLayoutReady: (callback) => { ready = callback; },
+        getLeavesOfType: () => [{}],
+    });
+    const plugin = new NoteHierarchy(app);
+    plugin.loadData = async () => ({
+        groupSchemaVersion: 3,
+        customGroups: [{ id: 'group', label: 'Group', base: '{}' }],
+    });
+    await plugin.onload();
+    assert.equal(plugin.queries.definitions, undefined);
+    plugin.syncQueries();
+    assert.equal(plugin.queries.definitions, undefined);
+    ready();
+    assert.deepEqual(plugin.queries.definitions.map((item) => item.id), ['group:group']);
+    app.metadataCache.resolved();
+    app.metadataCache.resolved();
+    assert.equal(plugin.queries.refreshes, 1);
+});
+
+test('metadata resolved before layout does not restart queries, and unloaded plugins do not start', async () => {
+    let ready;
+    const app = makeApp({
+        onLayoutReady: (callback) => { ready = callback; },
+        getLeavesOfType: () => [{}],
+    });
+    const plugin = new NoteHierarchy(app);
+    await plugin.onload();
+    app.metadataCache.resolved();
+    ready();
+    assert.deepEqual(plugin.queries.definitions, []);
+    assert.equal(plugin.queries.refreshes, undefined);
+
+    const unloaded = new NoteHierarchy(app);
+    await unloaded.onload();
+    unloaded.cleanup();
+    ready();
+    assert.equal(unloaded.queries.definitions, undefined);
+});
 
 test('adds a tree leaf after layout is ready when none exists', async () => {
     const callbacks = [];
@@ -153,7 +206,8 @@ test('reports failures to create or initialize the startup leaf', async () => {
 
 test('pre-Bases filters are reset and saved as Bases definitions', async () => {
     let saved;
-    const workspace = { onLayoutReady() {} };
+    let ready;
+    const workspace = { onLayoutReady: (callback) => { ready = callback; }, getLeavesOfType: () => [{}] };
     const plugin = new NoteHierarchy(makeApp(workspace));
     plugin.loadData = async () => ({
         groupSchemaVersion: 1,
@@ -165,6 +219,7 @@ test('pre-Bases filters are reset and saved as Bases definitions', async () => {
     assert.equal(saved.groupSchemaVersion, 3);
     assert.match(saved.customGroups[0].base, /true/);
     assert.match(saved.iconRules[0].base, /true/);
+    ready();
     assert.deepEqual(plugin.queries.definitions.map((definition) => definition.id), ['group:old', 'icon:icon']);
 });
 
