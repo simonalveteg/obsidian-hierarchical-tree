@@ -75,13 +75,6 @@ export const DEFAULT_SETTINGS: NoteHierarchySettings = {
         - up.isEmpty()
 `,
         },
-        {
-            id: 'fleeting',
-            label: 'Fleeting',
-            icon: 'leaf',
-            enabled: true,
-            base: 'filters: \'file.hasTag("note/fleeting")\'\n',
-        },
     ],
     iconRules: [],
 };

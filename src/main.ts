@@ -19,6 +19,7 @@ function normalizeCustomGroups(value: unknown): CustomGroupSettings[] {
     const ids = new Set<string>();
     return groups.flatMap((item): CustomGroupSettings[] => {
         if (!isRecord(item)) return [];
+        if (typeof item.id === 'string' && item.id.trim() === 'fleeting') return [];
         let id = typeof item.id === 'string' && item.id.trim()
             ? item.id.trim()
             : `custom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -124,6 +125,17 @@ export default class NoteHierarchy extends Plugin {
             customGroups,
             iconRules: normalizeIconRules(saved?.iconRules),
         };
+        if (
+            Array.isArray(saved?.customGroups) &&
+            saved.customGroups.some(
+                (group) =>
+                    isRecord(group) &&
+                    typeof group.id === 'string' &&
+                    group.id.trim() === 'fleeting',
+            )
+        ) {
+            await this.saveData(this.settings);
+        }
         if (saved && saved.groupSchemaVersion !== 3) {
             if (saved.groupSchemaVersion === 2) {
                 for (const item of [...this.settings.customGroups, ...this.settings.iconRules]) {
