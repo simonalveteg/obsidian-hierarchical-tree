@@ -346,7 +346,8 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             iconButton.addEventListener('click', () =>
                 IconModal.choose(this.app, rule.icon, (icon) => {
                     rule.icon = icon;
-                    void this.saveAndUpdateDefinitions();
+                    setIcon(iconButton, icon ?? 'plus');
+                    void this.saveAndRefresh();
                 }),
             );
 
@@ -463,7 +464,8 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
         iconButton.addEventListener('click', () =>
             IconModal.choose(this.app, group.icon, (icon) => {
                 group.icon = icon;
-                void this.saveAndUpdateDefinitions();
+                setIcon(iconButton, icon ?? 'plus');
+                void this.saveAndRefresh();
             }),
         );
 
