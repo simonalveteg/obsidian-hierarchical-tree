@@ -24,6 +24,8 @@ class Plugin {
 }
 
 const defaults = {
+    parentKey: 'up',
+    iconProperty: 'icon',
     shortcuts: [],
     pinnedNotes: [],
     includedFolders: [],
@@ -81,6 +83,24 @@ function makeApp(workspace) {
     };
     return { workspace, metadataCache, vault: { on: () => ({}) } };
 }
+
+test('normalizes missing, blank, and custom property settings', async () => {
+    const app = makeApp({
+        onLayoutReady() {},
+        getLeavesOfType: () => [{}],
+    });
+    for (const [saved, parentKey, iconProperty] of [
+        [{}, 'up', 'icon'],
+        [{ parentKey: ' ', iconProperty: ' ' }, 'up', 'icon'],
+        [{ parentKey: ' parent ', iconProperty: ' symbol ' }, 'parent', 'symbol'],
+    ]) {
+        const plugin = new NoteHierarchy(app);
+        plugin.loadData = async () => ({ groupSchemaVersion: 3, ...saved });
+        await plugin.onload();
+        assert.equal(plugin.settings.parentKey, parentKey);
+        assert.equal(plugin.settings.iconProperty, iconProperty);
+    }
+});
 
 test('starts current queries when the layout is ready and refreshes once after metadata resolves', async () => {
     let ready;

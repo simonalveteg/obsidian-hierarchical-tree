@@ -13,9 +13,9 @@ function iconExists(name: string): boolean {
     return exists;
 }
 
-export function frontmatterIcon(app: App, file: TFile): string | null {
+export function frontmatterIcon(app: App, file: TFile, property: string): string | null {
     const name = normalizeIcon(
-        app.metadataCache.getFileCache(file)?.frontmatter?.icon,
+        app.metadataCache.getFileCache(file)?.frontmatter?.[property],
     );
     return name && iconExists(name) ? name : null;
 }

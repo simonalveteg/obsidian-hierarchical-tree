@@ -218,6 +218,28 @@ test('settings icon picker keeps the choose-an-icon title', () => {
     assert.equal(activeTitle.textContent, 'Choose an icon');
 });
 
+test('reads, writes, and removes icons using the configured property', async () => {
+    const frontmatter = { icon: 'folder', symbol: 'star' };
+    const file = { path: 'note.md' };
+    const app = {
+        metadataCache: { getFileCache: () => ({ frontmatter }) },
+        fileManager: { processFrontMatter: async (_file, update) => update(frontmatter) },
+    };
+    const modal = new IconModal(app, [file], undefined, undefined, undefined, 'symbol');
+    modal.open();
+    assert.equal(activeContent.querySelector('.note-tree-folder-move-summary-destination').textContent, 'Icon: star');
+    await modal.save('file');
+    assert.deepEqual(frontmatter, { icon: 'folder', symbol: 'file' });
+    await modal.save(null);
+    assert.deepEqual(frontmatter, { icon: 'folder' });
+
+    const defaultModal = new IconModal(app, [file]);
+    defaultModal.open();
+    assert.equal(activeContent.querySelector('.note-tree-folder-move-summary-destination').textContent, 'Icon: folder');
+    await defaultModal.save('star');
+    assert.deepEqual(frontmatter, { icon: 'star' });
+});
+
 test('single-root Export notes modal shows the selected notes and ZIP target', () => {
     const root = { path: 'Project/root.md' };
     const modal = new NoteActionModal(

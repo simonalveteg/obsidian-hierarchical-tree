@@ -248,6 +248,9 @@ export class NoteTreeView extends ItemView {
                                 this.app,
                                 files,
                                 adjustSelection,
+                                undefined,
+                                undefined,
+                                this.settings.iconProperty,
                             ).open(),
                         showSortMenu: (id) =>
                             showGroupSortMenu(event, id, this.sortControls),
@@ -428,7 +431,7 @@ export class NoteTreeView extends ItemView {
         const cache = this.app.metadataCache.getFileCache(file);
         return JSON.stringify([
             cache?.frontmatter?.[this.settings.parentKey],
-            cache?.frontmatter?.icon,
+            cache?.frontmatter?.[this.settings.iconProperty],
             cache?.frontmatter,
             cache ? (getAllTags(cache) ?? []) : [],
             this.settings.createdDateProperty ? file.stat.ctime : null,
@@ -568,7 +571,7 @@ export class NoteTreeView extends ItemView {
         const icons = new Map(
             files.map((file) => [
                 file.path,
-                frontmatterIcon(this.app, file) ??
+                frontmatterIcon(this.app, file, this.settings.iconProperty) ??
                     resolveRuleIcon(file, this.settings.iconRules, this.queries),
             ]),
         );

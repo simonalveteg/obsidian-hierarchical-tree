@@ -78,6 +78,56 @@ new Function('require', 'module', 'exports', bundle.outputFiles[0].text)(
     compiled.exports,
 );
 
+test('property settings show placeholders and persist custom and default values', async () => {
+    const settings = {
+        parentKey: 'up', iconProperty: 'icon',
+        createdDateProperty: '', modifiedDateProperty: '',
+    };
+    const saved = [];
+    const plugin = {
+        settings,
+        register() {},
+        async saveData(data) { saved.push(data); },
+        syncQueries() {},
+    };
+    const app = { workspace: { getLeavesOfType: () => [] } };
+    const tab = new compiled.exports.NoteHierarchySettingTab(app, plugin, 'test');
+    const definitions = tab.getSettingDefinitions();
+    function render(name) {
+        const input = {
+            setPlaceholder(value) { this.placeholder = value; return this; },
+            setValue(value) { this.value = value; return this; },
+            onChange(callback) { this.change = callback; return this; },
+        };
+        const setting = {
+            setName() { return this; },
+            setDesc() { return this; },
+            addText(callback) { callback(input); return this; },
+        };
+        definitions.find((definition) => definition.name === name).render(setting);
+        return input;
+    }
+    for (const [name, placeholder] of [
+        ['Parent property', 'up'], ['Icon property', 'icon'],
+        ['Created date property', 'created'], ['Modified date property', 'modified'],
+    ]) {
+        const input = render(name);
+        assert.equal(input.placeholder, placeholder);
+        assert.equal(input.value, '');
+    }
+    render('Parent property').change(' parent ');
+    render('Icon property').change(' symbol ');
+    assert.equal(render('Parent property').value, 'parent');
+    assert.equal(render('Icon property').value, 'symbol');
+    render('Parent property').change('');
+    render('Icon property').change(' ');
+    await tab.saveQueue;
+    assert.equal(settings.parentKey, 'up');
+    assert.equal(settings.iconProperty, 'icon');
+    assert.equal(saved.at(-1).iconProperty, 'icon');
+    assert.equal(saved.at(-1).parentKey, 'up');
+});
+
 test('group and icon editors persist Bases YAML and show query results and errors', async () => {
     const listeners = new Set();
     const states = new Map([

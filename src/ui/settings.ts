@@ -14,6 +14,7 @@ import type {
     CustomGroupSettings,
     NoteHierarchySettings,
 } from '../settings';
+import { DEFAULT_SETTINGS } from '../settings';
 import { isNoteHidden } from '../core/exclusions';
 import { IconModal } from './IconModal';
 import { NoteTreeView, VIEW_TYPE_NOTE_TREE } from './view';
@@ -161,10 +162,31 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                         .setDesc('Frontmatter property used to link a note to its parent.')
                         .addText((text) =>
                             text
-                                .setPlaceholder('Up')
-                                .setValue(this.plugin.settings.parentKey)
+                                .setPlaceholder(DEFAULT_SETTINGS.parentKey)
+                                .setValue(this.plugin.settings.parentKey === DEFAULT_SETTINGS.parentKey
+                                    ? ''
+                                    : this.plugin.settings.parentKey)
                                 .onChange((value) => {
-                                    this.plugin.settings.parentKey = value.trim() || 'up';
+                                    this.plugin.settings.parentKey = value.trim() || DEFAULT_SETTINGS.parentKey;
+                                    void this.saveAndRefresh();
+                                }),
+                        );
+                },
+            },
+            {
+                name: 'Icon property',
+                render: (setting: Setting) => {
+                    setting
+                        .setName('Icon property')
+                        .setDesc('Frontmatter property used to read and save note icons.')
+                        .addText((text) =>
+                            text
+                                .setPlaceholder(DEFAULT_SETTINGS.iconProperty)
+                                .setValue(this.plugin.settings.iconProperty === DEFAULT_SETTINGS.iconProperty
+                                    ? ''
+                                    : this.plugin.settings.iconProperty)
+                                .onChange((value) => {
+                                    this.plugin.settings.iconProperty = value.trim() || DEFAULT_SETTINGS.iconProperty;
                                     void this.saveAndRefresh();
                                 }),
                         );
@@ -175,10 +197,10 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                 render: (setting: Setting) => {
                     setting
                         .setName('Created date property')
-                        .setDesc('Frontmatter date or date-time used for created sorting. Leave empty to use file creation time; missing or invalid dates also use file creation time.')
+                        .setDesc('Frontmatter date used for sorting. Falls back to file creation time if not present in the frontmatter.')
                         .addText((text) =>
                             text
-                                .setPlaceholder('File creation time')
+                                .setPlaceholder('created')
                                 .setValue(this.plugin.settings.createdDateProperty)
                                 .onChange((value) => {
                                     this.plugin.settings.createdDateProperty = value.trim();
@@ -192,10 +214,10 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                 render: (setting: Setting) => {
                     setting
                         .setName('Modified date property')
-                        .setDesc('Frontmatter date or date-time used for modified sorting. Leave empty to use file modification time; missing or invalid dates also use file modification time.')
+                        .setDesc('Frontmatter date used for sorting. Falls back to file modification time if not present in the frontmatter.')
                         .addText((text) =>
                             text
-                                .setPlaceholder('File modification time')
+                                .setPlaceholder('modified')
                                 .setValue(this.plugin.settings.modifiedDateProperty)
                                 .onChange((value) => {
                                     this.plugin.settings.modifiedDateProperty = value.trim();

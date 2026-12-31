@@ -86,6 +86,12 @@ export default class NoteHierarchy extends Plugin {
                   )]
                 : DEFAULT_SETTINGS.pinnedNotes,
             showShortcuts: saved?.showShortcuts !== false,
+            parentKey: typeof saved?.parentKey === 'string'
+                ? saved.parentKey.trim() || DEFAULT_SETTINGS.parentKey
+                : DEFAULT_SETTINGS.parentKey,
+            iconProperty: typeof saved?.iconProperty === 'string'
+                ? saved.iconProperty.trim() || DEFAULT_SETTINGS.iconProperty
+                : DEFAULT_SETTINGS.iconProperty,
             createdDateProperty: typeof saved?.createdDateProperty === 'string'
                 ? saved.createdDateProperty.trim()
                 : '',

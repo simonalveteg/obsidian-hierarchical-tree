@@ -16,6 +16,7 @@ import ActionModalLayout from './ActionModalLayout';
 import { createModalButtonRow } from './ModalButtonRow';
 import type { ActionSummaryProps } from './ActionSummary';
 import { noteActionNotice } from '../actions/notices';
+import { DEFAULT_SETTINGS } from '../settings';
 
 const CHUNK = 200;
 const PREFIX = 'lucide-';
@@ -44,6 +45,7 @@ export class IconModal extends Modal {
         ) => void,
         private readonly onSelect?: (icon: string | null) => void,
         private readonly initialIcon?: string | null,
+        private readonly iconProperty = DEFAULT_SETTINGS.iconProperty,
     ) {
         super(app);
         this.all = getIconIds()
@@ -56,7 +58,7 @@ export class IconModal extends Modal {
     }
 
     private updateCurrent() {
-        const icons = this.files.map((file) => frontmatterIcon(this.app, file));
+        const icons = this.files.map((file) => frontmatterIcon(this.app, file, this.iconProperty));
         this.hasAnyIcon = icons.some((icon) => icon !== null);
         this.current = this.onSelect
             ? (this.initialIcon ?? null)
@@ -287,8 +289,8 @@ export class IconModal extends Modal {
                 await this.app.fileManager.processFrontMatter(
                     file,
                     (fm: Record<string, unknown>) => {
-                        if (icon === null) delete fm.icon;
-                        else fm.icon = icon;
+                        if (icon === null) delete fm[this.iconProperty];
+                        else fm[this.iconProperty] = icon;
                     },
                 );
             }

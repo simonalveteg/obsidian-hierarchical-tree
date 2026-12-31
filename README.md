@@ -32,6 +32,12 @@ up: "[[Parent note]]"
 
 You can change the parent property in the plugin settings.
 
+## Note icons
+
+Per-note icons are read from and saved to the `icon` frontmatter property by default.
+You can change this property in the plugin settings. Changing it does not move
+existing icon values.
+
 ## Bases filters
 Custom groups and icon rules use the Bases core plugin. Enable **Bases** under
 **Settings → Core plugins** and reload Hierarchical Notes. Use the embedded
