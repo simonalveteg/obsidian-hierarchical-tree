@@ -9,7 +9,7 @@ import {
     type DragEvent,
     type MouseEvent as ReactMouseEvent,
 } from 'react';
-import { setIcon, type TFile } from 'obsidian';
+import { Platform, setIcon, type TFile } from 'obsidian';
 import {
     hotkeysCoreFeature,
     syncDataLoaderFeature,
@@ -348,6 +348,7 @@ function TreeRow({
 }) {
     const { node, parent } = entry;
     const file = node.kind === 'file' ? node.file : null;
+    const dragAndDropEnabled = !Platform?.isMobile;
     const [dragOver, setDragOver] = useState<'move' | 'add' | null>(null);
     const itemProps = item.getProps();
     const expanded = item.isExpanded();
@@ -465,31 +466,43 @@ function TreeRow({
                     store.selectNote(node.key, { file, parent, groupId });
                 actions.onContextMenu(node, parent, event.nativeEvent, groupId);
             }}
-            onDragStart={startDrag}
-            onDragEnd={(event) => {
-                event.stopPropagation();
-                store.dragging = null;
-            }}
-            onDragOver={over}
-            onDragLeave={(event) => {
-                event.stopPropagation();
-                if (
-                    !event.currentTarget.contains(
-                        event.relatedTarget as Node | null,
-                    )
-                )
-                    setDragOver(null);
-            }}
-            onDrop={(event) => {
-                void drop(event);
-            }}
+            onDragStart={dragAndDropEnabled ? startDrag : undefined}
+            onDragEnd={
+                dragAndDropEnabled
+                    ? (event) => {
+                          event.stopPropagation();
+                          store.dragging = null;
+                      }
+                    : undefined
+            }
+            onDragOver={dragAndDropEnabled ? over : undefined}
+            onDragLeave={
+                dragAndDropEnabled
+                    ? (event) => {
+                          event.stopPropagation();
+                          if (
+                              !event.currentTarget.contains(
+                                  event.relatedTarget as Node | null,
+                              )
+                          )
+                              setDragOver(null);
+                      }
+                    : undefined
+            }
+            onDrop={
+                dragAndDropEnabled
+                    ? (event) => {
+                          void drop(event);
+                      }
+                    : undefined
+            }
         >
             <div
                 className={`note-tree-row${selected ? ' is-selected' : ''}${node.key === store.selectedKey ? ' is-reveal-target' : ''}${dragOver === 'move' ? ' note-tree-drop-target' : ''}${dragOver === 'add' ? ' note-tree-drop-target-add' : ''}`}
                 style={
                     { '--level': level, pointerEvents: 'auto' } as CSSProperties
                 }
-                draggable={file !== null}
+                draggable={file !== null && dragAndDropEnabled}
             >
                 {item.isFolder() ? (
                     <span
