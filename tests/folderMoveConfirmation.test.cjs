@@ -64,11 +64,16 @@ class FuzzySuggestModal {
     constructor(app) {
         this.app = app;
     }
-    setPlaceholder() {}
+    setPlaceholder(value) {
+        this.placeholder = value;
+    }
     open() {
         activePicker = {
             close: () => this.close(),
             selectSuggestion: (file) => this.selectSuggestion(file),
+            getSuggestions: (query) => this.getSuggestions(query),
+            renderSuggestion: (suggestion, el) => this.renderSuggestion(suggestion, el),
+            placeholder: this.placeholder,
         };
     }
     close() {
@@ -79,7 +84,29 @@ class FuzzySuggestModal {
         this.onChooseItem(file);
     }
 }
-const obsidian = { Modal, ButtonComponent, FuzzySuggestModal, setIcon() {}, Notice: class {} };
+const obsidian = {
+    Modal,
+    ButtonComponent,
+    FuzzySuggestModal,
+    prepareFuzzySearch: (query) => (text) => {
+        const index = text.toLowerCase().indexOf(query.toLowerCase());
+        return index < 0
+            ? null
+            : { score: 1000 - index, matches: [[index, index + query.length]] };
+    },
+    renderMatches: (el, text, matches) => {
+        let offset = 0;
+        for (const [start, end] of matches) {
+            el.append(document.createTextNode(text.slice(offset, start)));
+            el.createSpan({ cls: 'suggestion-highlight', text: text.slice(start, end) });
+            offset = end;
+        }
+        el.append(document.createTextNode(text.slice(offset)));
+    },
+    sortSearchResults: (results) => results.sort((a, b) => b.match.score - a.match.score),
+    setIcon() {},
+    Notice: class {},
+};
 const bundled = esbuild.buildSync({
     stdin: {
         contents:
@@ -259,6 +286,46 @@ test('change-parent action uses the note chosen after the picker closes', async 
 
 test('closing the note picker without a selection cancels', async () => {
     const result = pickNote({});
+    activePicker.close();
+    assert.equal(await result, null);
+});
+
+test('note picker ranks filename matches before folder matches', async () => {
+    const files = [
+        { path: 'meeting/Other.md', name: 'Other.md', basename: 'Other' },
+        { path: 'Work/Weekly meeting.md', name: 'Weekly meeting.md', basename: 'Weekly meeting' },
+        { path: 'meeting.md', name: 'meeting.md', basename: 'meeting' },
+    ];
+    const result = pickNote({ vault: { getMarkdownFiles: () => files } });
+    assert.equal(activePicker.placeholder, 'Choose a note to set as parent');
+    assert.deepEqual(
+        activePicker.getSuggestions('meeting').map(({ item }) => item.path),
+        ['meeting.md', 'Work/Weekly meeting.md', 'meeting/Other.md'],
+    );
+    assert.deepEqual(activePicker.getSuggestions('md'), []);
+    assert.equal(activePicker.getSuggestions('').length, 3);
+    activePicker.close();
+    assert.equal(await result, null);
+});
+
+test('note picker shows highlighted names and less prominent extensionless paths', async () => {
+    const files = [
+        { path: 'Projects/Plan.md', name: 'Plan.md', basename: 'Plan' },
+        { path: 'Plan.md', name: 'Plan.md', basename: 'Plan' },
+    ];
+    const result = pickNote({ vault: { getMarkdownFiles: () => files } });
+    const suggestion = activePicker.getSuggestions('Projects/Plan')[0];
+    const row = document.createElement('div');
+    activePicker.renderSuggestion(suggestion, row);
+    assert.equal(row.querySelector('.note-tree-picker-name').textContent, 'Plan');
+    assert.equal(row.querySelector('.note-tree-picker-path').textContent, 'Projects');
+    assert.equal(row.querySelector('.note-tree-picker-name .suggestion-highlight').textContent, 'Plan');
+    assert.equal(row.querySelector('.note-tree-picker-path .suggestion-highlight').textContent, 'Projects');
+    assert.doesNotMatch(row.textContent, /\.md/);
+
+    const rootRow = document.createElement('div');
+    activePicker.renderSuggestion(activePicker.getSuggestions('Plan')[1], rootRow);
+    assert.equal(rootRow.querySelector('.note-tree-picker-path').textContent, 'Vault root');
     activePicker.close();
     assert.equal(await result, null);
 });
