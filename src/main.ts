@@ -9,6 +9,8 @@ import {
 import { NoteHierarchySettingTab } from './ui/settings';
 import { BasesQueries, EMPTY_BASE, registerNotesBasesView, removeLegacyFalseFilters } from './core/basesQueries';
 import { connectBasesEditor } from './ui/basesEditor';
+import { actionHistory } from './core/history';
+import { ActionHistoryModal } from './ui/ActionHistoryModal';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -169,6 +171,7 @@ export default class NoteHierarchy extends Plugin {
         this.register(() => {
             active = false;
             this.queriesReady = false;
+            actionHistory.clear();
         });
         this.registerEvent(this.app.metadataCache.on('resolved', () => {
             if (resolved) return;
@@ -178,6 +181,7 @@ export default class NoteHierarchy extends Plugin {
 
         this.registerEvent(
             this.app.vault.on('rename', (file, oldPath) => {
+                actionHistory.rename(oldPath, file.path);
                 const previous = this.settings.pinnedNotes;
                 const next = previous.map((path) =>
                     path === oldPath || path.startsWith(`${oldPath}/`)
@@ -216,6 +220,12 @@ export default class NoteHierarchy extends Plugin {
             id: 'open-note-tree-view',
             name: 'Open note tree view',
             callback: () => this.activateView(),
+        });
+
+        this.addCommand({
+            id: 'open-action-history',
+            name: 'Open action history',
+            callback: () => new ActionHistoryModal(this.app).open(),
         });
 
         this.app.workspace.onLayoutReady(() => {

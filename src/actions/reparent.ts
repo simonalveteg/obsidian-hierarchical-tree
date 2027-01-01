@@ -2,7 +2,10 @@ import { Notice, type App, type TFile } from 'obsidian';
 import type { NoteRef, ParentIndex } from '../core/notes';
 import { isDescendant } from '../core/notes';
 import { resolveLink, linkToFile } from '../core/links';
-import { noteActionNotice } from './notices';
+import { describeNotes } from './notices';
+import { moveChange, parentChange, type PrepareParentChange } from './changes';
+import type { Change } from '../core/history';
+import { recordAction } from '../ui/actionNotice';
 import { folderMovePreview } from '../core/folderMovePreview';
 import {
     UiSection,
@@ -56,29 +59,26 @@ export const reparentNotesAction: ActionDef = {
                 : selection.kind === UiTarget.Note
                   ? [selection.note]
                   : [];
-        if (
-            await tryDrop(
-                env.app,
-                movedNotes,
-                target,
-                false,
-                env.parentKey,
-                shouldMoveFiles,
-                (note, parent) =>
-                    env.ui.prepareParentChange?.(note, parent) ?? (() => {}),
-            )
-        ) {
-            env.ui.onReparented?.(movedNotes, target);
-            env.ui.notice(
-                `${noteActionNotice(
-                    'Parent changed',
-                    movedNotes.map((note) => note.file.path),
-                )} to ${target.path}`,
-            );
-            }
+        const changes: Change[] = [];
+        const success = await tryDrop(
+            env.app,
+            movedNotes,
+            target,
+            false,
+            env.parentKey,
+            shouldMoveFiles,
+            (note, parent) =>
+                env.ui.prepareParentChange?.(note, parent) ?? (() => {}),
+            changes,
+        );
+        if (success) env.ui.onReparented?.(movedNotes, target);
+        recordAction(
+            env.app,
+            `Changed parent of ${describeNotes(movedNotes.map((note) => note.file.path))} to ${describeNotes([target.path])}`,
+            changes,
+        );
     },
 };
-
 
 export function canDrop(
     parentIndex: ParentIndex,
@@ -135,7 +135,9 @@ async function processGroup(
     add: boolean,
     parentKey = 'up',
     moveToTargetFolder: boolean | ReadonlySet<string> = false,
-    prepareParentChange?: (note: TFile, parent: TFile) => () => void,
+    prepareParentChange?: PrepareParentChange,
+    // Changes are built once every note has reached its final path.
+    completed: (() => Change)[] = [],
 ): Promise<boolean> {
     for (const candidate of candidates) {
         const note = candidate.file
@@ -155,15 +157,24 @@ async function processGroup(
                 const newPath = targetFolder
                     ? `${targetFolder}/${note.name}`
                     : note.name;
+                const oldFolder = sourcePath.slice(
+                    0,
+                    Math.max(sourcePath.lastIndexOf('/'), 0),
+                );
                 await app.fileManager.renameFile(note, newPath);
+                completed.push(() => moveChange(app, note.path, oldFolder));
             }
             const link = linkToFile(app, target, note.path);
             rollbackParentChange = prepareParentChange?.(note, target);
+            let added = false;
+            let hadProperty = false;
+            let removed: unknown[] = [];
             await app.fileManager.processFrontMatter(
                 note,
                 (frontmatter: Record<string, unknown>) => {
                     const raw: unknown = frontmatter[parentKey];
                     let entries: unknown[];
+                    hadProperty = raw !== undefined;
                     if (raw === undefined || raw === null) entries = [];
                     else if (Array.isArray(raw)) entries = [...(raw as unknown[])];
                     else entries = [raw];
@@ -181,10 +192,11 @@ async function processGroup(
                                     entry,
                                     sourcePath,
                                 );
-                                return (
+                                const keep =
                                     currentParent?.path !== parent.path &&
-                                    originalParent?.path !== parent.path
-                                );
+                                    originalParent?.path !== parent.path;
+                                if (!keep) removed.push(entry);
+                                return keep;
                             },
                         );
                     }
@@ -194,12 +206,28 @@ async function processGroup(
                                 resolveLink(app, entry, note.path)?.path ===
                                 target.path,
                         )
-                    )
+                    ) {
                         entries.push(link);
+                        added = true;
+                    }
                     frontmatter[parentKey] = entries;
                 },
             );
             rollbackParentChange = undefined;
+            if (added || removed.length > 0)
+                completed.push(() =>
+                    parentChange(app, {
+                        parentKey,
+                        note,
+                        added: added ? target : undefined,
+                        removed:
+                            parent && removed.length > 0
+                                ? { parent, entries: removed }
+                                : undefined,
+                        hadProperty,
+                        prepare: prepareParentChange,
+                    }),
+                );
         } catch (error) {
             rollbackParentChange?.();
             console.error('tryDrop failed', note.path, error);
@@ -216,8 +244,10 @@ export async function tryDrop(
     add: boolean,
     parentKey = 'up',
     moveToTargetFolder: boolean | ReadonlySet<string> = false,
-    prepareParentChange?: (note: TFile, parent: TFile) => () => void,
+    prepareParentChange?: PrepareParentChange,
+    changes: Change[] = [],
 ): Promise<boolean> {
+    const completed: (() => Change)[] = [];
     const candidatesByPath = new Map<string, NoteRef[]>();
     for (const candidate of candidates) {
         const group = candidatesByPath.get(candidate.file.path);
@@ -229,10 +259,11 @@ export async function tryDrop(
         [...candidatesByPath.values()].map((group) =>
             processGroup(
                 app, group, target, add, parentKey, moveToTargetFolder,
-                prepareParentChange,
+                prepareParentChange, completed,
             ),
         ),
     );
+    changes.push(...completed.map((create) => create()));
     if (results.some((success) => !success)) {
         new Notice(
             'Could not update parents for some notes; other notes may have been updated',

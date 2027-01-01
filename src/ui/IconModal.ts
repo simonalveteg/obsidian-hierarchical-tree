@@ -15,7 +15,10 @@ import { frontmatterIcon } from './icons';
 import ActionModalLayout from './ActionModalLayout';
 import { createModalButtonRow } from './ModalButtonRow';
 import type { ActionSummaryProps } from './ActionSummary';
-import { noteActionNotice } from '../actions/notices';
+import { describeNotes } from '../actions/notices';
+import { iconChange } from '../actions/changes';
+import type { Change } from '../core/history';
+import { recordAction } from './actionNotice';
 import { DEFAULT_SETTINGS } from '../settings';
 
 const CHUNK = 200;
@@ -284,26 +287,36 @@ export class IconModal extends Modal {
     }
 
     private async save(icon: string | null) {
+        const property = this.iconProperty;
+        const changes: Change[] = [];
+        const record = () =>
+            recordAction(
+                this.app,
+                `${icon === null ? 'Removed icon from' : 'Changed icon of'} ${describeNotes(changes.map((change) => change.paths[0]!))}`,
+                changes,
+            );
         try {
             for (const file of this.files) {
+                let previous: unknown;
                 await this.app.fileManager.processFrontMatter(
                     file,
                     (fm: Record<string, unknown>) => {
-                        if (icon === null) delete fm[this.iconProperty];
-                        else fm[this.iconProperty] = icon;
+                        previous = fm[property];
+                        if (icon === null) delete fm[property];
+                        else fm[property] = icon;
                     },
                 );
+                if ((previous ?? null) !== icon)
+                    changes.push(
+                        iconChange(this.app, file.path, property, previous, icon),
+                    );
             }
-            new Notice(
-                noteActionNotice(
-                    'Icon updated for',
-                    this.files.map((file) => file.path),
-                ),
-            );
+            record();
             this.close();
         } catch (error) {
             console.error('IconModal save failed', error);
             new Notice('Could not update icon');
+            record();
         }
     }
 }

@@ -1,7 +1,10 @@
 import { FileSystemAdapter, type TFile } from 'obsidian';
 import { UiSection, UiTarget, type ActionDef, type Env, type Selection } from './actionTypes';
 import { getSelectedSubtreeFiles } from './selectedNotes';
-import { noteActionNotice } from './notices';
+import { describeNotes, noteActionNotice } from './notices';
+import { deleteChange } from './changes';
+import type { Change } from '../core/history';
+import { recordAction } from '../ui/actionNotice';
 import { NoteActionModal } from '../ui/NoteActionModal';
 import { SelectionOperation } from '../ui/selectionOperation';
 
@@ -87,18 +90,25 @@ export async function copyNotePath(
 }
 
 async function deleteFiles(files: TFile[], env: Env): Promise<void> {
+    const changes: Change[] = [];
     try {
         for (const file of [...files].sort(
             (a, b) => b.path.length - a.path.length,
         )) {
+            const path = file.path;
+            const { ctime, mtime } = file.stat;
+            const data = await env.app.vault.readBinary(file);
             await env.app.fileManager.trashFile(file);
+            changes.push(deleteChange(env.app, path, data, { ctime, mtime }));
         }
-        env.ui.notice(
-            noteActionNotice('Deleted', files.map((file) => file.path)),
-        );
     } catch (error) {
         console.error('Deleting selected notes failed', error);
         env.ui.notice('Could not delete all selected notes');
     }
+    recordAction(
+        env.app,
+        `Deleted ${describeNotes(changes.map((change) => change.paths[0]!))}`,
+        changes,
+    );
 }
 

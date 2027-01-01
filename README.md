@@ -39,6 +39,15 @@ Per-note icons are read from and saved to the `icon` frontmatter property by def
 You can change this property in the plugin settings. Changing it does not move
 existing icon values.
 
+## Undo actions
+
+Changing parents or icons, moving notes, pinning, editing shortcuts, and deleting
+notes show a notice with a **View** button. It opens the action history, where you
+can revert single changes or a whole action. You can also open it with the
+**Open action history** command. The history keeps the
+last 100 actions and is cleared when Obsidian or the plugin reloads. Restoring a
+deleted note recreates it; any copy in the trash stays there.
+
 ## Bases filters
 Custom groups and icon rules use the Bases core plugin. Enable **Bases** under
 **Settings → Core plugins** and reload Hierarchical Notes. Use the embedded

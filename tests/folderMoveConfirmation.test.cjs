@@ -18,6 +18,7 @@ prototype.createEl = function (tag, options = {}) {
 prototype.createDiv = function (options) {
     return this.createEl('div', options);
 };
+global.createFragment = () => document.createElement('div');
 prototype.createSpan = function (options) {
     return this.createEl('span', options);
 };

@@ -33,7 +33,9 @@ import { IconModal } from './IconModal';
 import { pickNote } from './filePicker';
 import { confirmModal } from './ConfirmModal';
 import { copyNotePath } from '../actions/noteActions';
-import { noteActionNotice } from '../actions/notices';
+import { describeNotes } from '../actions/notices';
+import type { Change } from '../core/history';
+import { recordAction } from './actionNotice';
 import { frontmatterIcon } from './icons';
 import { resolveRuleIcon } from '../core/iconRules';
 import { createTreeToolbar } from './toolbar';
@@ -262,14 +264,15 @@ export class NoteTreeView extends ItemView {
                         pins: {
                             has: (file) =>
                                 this.settings.pinnedNotes.includes(file.path),
-                            set: (files, add) => this.setPins(files, add),
+                            set: (files, add) =>
+                                this.setMembership('pinnedNotes', files, add),
                         },
                         ...(this.groups.shortcuts && {
                             shortcuts: {
                                 has: (file: TFile) =>
                                     this.settings.shortcuts.includes(file.path),
                                 set: (files: TFile[], add: boolean) =>
-                                    this.setShortcuts(files, add),
+                                    this.setMembership('shortcuts', files, add),
                             },
                         }),
                     },
@@ -315,6 +318,7 @@ export class NoteTreeView extends ItemView {
                         undefined,
                         folderMovePreview(moveCandidates.map((candidate) => candidate.file), target),
                     ));
+                const changes: Change[] = [];
                 return tryDrop(
                     this.app,
                     candidates,
@@ -328,17 +332,20 @@ export class NoteTreeView extends ItemView {
                               )
                             : true
                         : false,
-                            (note, parent) => this.prepareParentChange(note, parent),
+                    (note, parent) => this.prepareParentChange(note, parent),
+                    changes,
                 ).then((success) => {
-                    if (success)
-                        new Notice(
-                            `${noteActionNotice(
-                                add ? 'Parent added for' : 'Parent changed for',
-                                candidates.map(
-                                    (candidate) => candidate.file.path,
-                                ),
-                            )} to ${target.path}`,
-                        );
+                    const notes = describeNotes(
+                        candidates.map((candidate) => candidate.file.path),
+                    );
+                    const parent = describeNotes([target.path]);
+                    recordAction(
+                        this.app,
+                        add
+                            ? `Added parent ${parent} to ${notes}`
+                            : `Changed parent of ${notes} to ${parent}`,
+                        changes,
+                    );
                     return success;
                 });
             },
@@ -624,44 +631,74 @@ export class NoteTreeView extends ItemView {
         );
     }
 
-    private async setShortcuts(files: TFile[], add: boolean): Promise<void> {
-        const previous = this.settings.shortcuts;
-        const paths = new Set(files.map((file) => file.path));
-        this.settings.shortcuts = add
-            ? [
-                  ...previous,
-                  ...[...paths].filter((path) => !previous.includes(path)),
-              ]
-            : previous.filter((path) => !paths.has(path));
-        this.refreshTrees();
-        this.scheduleSearch();
+    private async setMembership(
+        key: 'shortcuts' | 'pinnedNotes',
+        files: TFile[],
+        add: boolean,
+    ): Promise<void> {
+        const paths = [...new Set(files.map((file) => file.path))].filter(
+            (path) => this.settings[key].includes(path) !== add,
+        );
+        if (paths.length === 0) return;
+        try {
+            await this.applyMembership(key, paths, add);
+        } catch (error) {
+            const label = key === 'shortcuts' ? 'shortcuts' : 'pins';
+            console.error(`Could not save hierarchical notes ${label}`, error);
+            new Notice(`Could not save hierarchical notes ${label}`);
+            return;
+        }
+        const notes = describeNotes(paths);
+        const [title, description] =
+            key === 'shortcuts'
+                ? add
+                    ? [`Added ${notes} to shortcuts`, 'Added to shortcuts']
+                    : [`Removed ${notes} from shortcuts`, 'Removed from shortcuts']
+                : add
+                  ? [`Pinned ${notes}`, 'Pinned']
+                  : [`Unpinned ${notes}`, 'Unpinned'];
+        recordAction(
+            this.app,
+            title,
+            paths.map((path) => ({
+                paths: [path],
+                describe: () => [description],
+                revert: async ([current = '']) => {
+                    if (this.settings[key].includes(current) === add)
+                        await this.applyMembership(key, [current], !add);
+                },
+            })),
+        );
+    }
+
+    private async applyMembership(
+        key: 'shortcuts' | 'pinnedNotes',
+        paths: string[],
+        add: boolean,
+    ): Promise<void> {
+        const previous = this.settings[key];
+        this.settings[key] = add
+            ? [...new Set([...previous, ...paths])]
+            : previous.filter((path) => !paths.includes(path));
+        this.refreshOpenViews();
         try {
             await this.saveSettings();
         } catch (error) {
-            this.settings.shortcuts = previous;
-            this.refreshTrees();
-            this.scheduleSearch();
-            console.error('Could not save hierarchical notes shortcuts', error);
-            new Notice('Could not save hierarchical notes shortcuts');
+            this.settings[key] = previous;
+            this.refreshOpenViews();
+            throw error;
         }
     }
 
-    private async setPins(files: TFile[], add: boolean): Promise<void> {
-        const previous = this.settings.pinnedNotes;
-        const paths = new Set(files.map((file) => file.path));
-        this.settings.pinnedNotes = add
-            ? [...new Set([...previous, ...paths])]
-            : previous.filter((path) => !paths.has(path));
-        this.refreshTrees();
-        this.scheduleSearch();
-        try {
-            await this.saveSettings();
-        } catch (error) {
-            this.settings.pinnedNotes = previous;
-            this.refreshTrees();
-            this.scheduleSearch();
-            console.error('Could not save hierarchical notes pins', error);
-            new Notice('Could not save hierarchical notes pins');
+    // A revert can outlive the view that performed the action.
+    private refreshOpenViews() {
+        const views = new Set<NoteTreeView>([this]);
+        for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_NOTE_TREE))
+            if (leaf.view instanceof NoteTreeView) views.add(leaf.view);
+        for (const view of views) {
+            if (!view.reactRoot) continue;
+            view.refreshTrees();
+            view.scheduleSearch();
         }
     }
 

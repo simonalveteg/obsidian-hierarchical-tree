@@ -49,6 +49,8 @@ const modules = {
     './settings': { DEFAULT_SETTINGS: defaults },
     './ui/settings': { NoteHierarchySettingTab: class {} },
     './ui/basesEditor': { connectBasesEditor() {} },
+    './ui/ActionHistoryModal': { ActionHistoryModal: class {} },
+    './core/history': { actionHistory: { clear() {}, rename() {} } },
     './core/basesQueries': {
         BasesQueries: class {
             sync(definitions) { this.definitions = definitions; }

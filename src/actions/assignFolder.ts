@@ -1,6 +1,9 @@
 import type { TFile } from 'obsidian';
 import { getSelectedSubtreeFiles } from './selectedNotes';
-import { noteActionNotice } from './notices';
+import { describeNotes } from './notices';
+import { moveChange } from './changes';
+import type { Change } from '../core/history';
+import { recordAction } from '../ui/actionNotice';
 import { UiSection, UiTarget, type ActionDef, type Selection } from './actionTypes';
 import { DescendantSelectionModal } from '../ui/DescendantSelectionModal';
 import { SelectionOperation } from '../ui/selectionOperation';
@@ -46,21 +49,26 @@ export const assignFolderAction: ActionDef = {
                 }
             }
 
+            const changes: Change[] = [];
             try {
                 for (const { file, path } of destinations) {
-                    if (file.path !== path)
-                        await env.app.fileManager.renameFile(file, path);
+                    if (file.path === path) continue;
+                    const oldFolder = file.path.slice(
+                        0,
+                        Math.max(file.path.lastIndexOf('/'), 0),
+                    );
+                    await env.app.fileManager.renameFile(file, path);
+                    changes.push(moveChange(env.app, path, oldFolder));
                 }
-                env.ui.notice(
-                    noteActionNotice(
-                        'Moved to folder',
-                        destinations.map((destination) => destination.path),
-                    ),
-                );
             } catch (error) {
                 console.error('Assigning folder failed', error);
                 env.ui.notice('Could not move all selected notes');
             }
+            recordAction(
+                env.app,
+                `Moved ${describeNotes(changes.map((change) => change.paths[0]!))} to ${selection.folder || 'Vault root'}`,
+                changes,
+            );
         };
         if (roots.length === 1) {
             void assignFolder(roots);
