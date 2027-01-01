@@ -287,6 +287,7 @@ export class IconModal extends Modal {
     }
 
     private async save(icon: string | null) {
+        this.close();
         const property = this.iconProperty;
         const changes: Change[] = [];
         const record = () =>
@@ -312,7 +313,6 @@ export class IconModal extends Modal {
                     );
             }
             record();
-            this.close();
         } catch (error) {
             console.error('IconModal save failed', error);
             new Notice('Could not update icon');
