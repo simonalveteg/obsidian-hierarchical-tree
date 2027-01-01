@@ -59,11 +59,31 @@ class ButtonComponent {
         return this;
     }
 }
-const obsidian = { Modal, ButtonComponent, setIcon() {}, Notice: class {} };
+let activePicker;
+class FuzzySuggestModal {
+    constructor(app) {
+        this.app = app;
+    }
+    setPlaceholder() {}
+    open() {
+        activePicker = {
+            close: () => this.close(),
+            selectSuggestion: (file) => this.selectSuggestion(file),
+        };
+    }
+    close() {
+        this.onClose();
+    }
+    selectSuggestion(file) {
+        this.close();
+        this.onChooseItem(file);
+    }
+}
+const obsidian = { Modal, ButtonComponent, FuzzySuggestModal, setIcon() {}, Notice: class {} };
 const bundled = esbuild.buildSync({
     stdin: {
         contents:
-            "export { confirmModal } from './src/ui/ConfirmModal'; export { reparentNotesAction, tryDrop } from './src/actions/reparent'; export { UiTarget } from './src/actions/actionTypes';",
+            "export { confirmModal } from './src/ui/ConfirmModal'; export { pickNote } from './src/ui/filePicker'; export { reparentNotesAction, tryDrop } from './src/actions/reparent'; export { UiTarget } from './src/actions/actionTypes';",
         resolveDir: process.cwd(),
         loader: 'ts',
     },
@@ -80,7 +100,7 @@ new Function('require', 'module', 'exports', bundled.outputFiles[0].text)(
     compiled,
     compiled.exports,
 );
-const { confirmModal, reparentNotesAction, tryDrop, UiTarget } = compiled.exports;
+const { confirmModal, pickNote, reparentNotesAction, tryDrop, UiTarget } = compiled.exports;
 
 test('shows source and destination and preserves cancellation', async () => {
     const result = confirmModal(
@@ -203,6 +223,44 @@ test('change-parent action reports a successful reparent to the view', async () 
     };
     await reparentNotesAction.run({ kind: UiTarget.Note, note }, env);
     assert.deepEqual(result, { notes: [note], destination: target });
+});
+
+test('change-parent action uses the note chosen after the picker closes', async () => {
+    const target = { path: 'Target/parent.md', parent: { path: 'Target' } };
+    const note = {
+        file: { path: 'Target/note.md', parent: { path: 'Target' } },
+        parent: null,
+        groupId: 'test',
+    };
+    const frontmatter = {};
+    const app = {
+        metadataCache: { fileToLinktext: (file) => file.path },
+        fileManager: {
+            processFrontMatter: async (_file, callback) => callback(frontmatter),
+        },
+    };
+    const env = {
+        app,
+        parentIndex: new Map(),
+        parentKey: 'up',
+        ui: {
+            pickFiles: async () => {
+                const file = await pickNote(app);
+                return file ? [file] : [];
+            },
+            notice: () => {},
+        },
+    };
+    const result = reparentNotesAction.run({ kind: UiTarget.Note, note }, env);
+    activePicker.selectSuggestion(target);
+    await result;
+    assert.deepEqual(frontmatter.up, ['[[Target/parent.md]]']);
+});
+
+test('closing the note picker without a selection cancels', async () => {
+    const result = pickNote({});
+    activePicker.close();
+    assert.equal(await result, null);
 });
 
 test('prepares the active parent snapshot before writing frontmatter', async () => {

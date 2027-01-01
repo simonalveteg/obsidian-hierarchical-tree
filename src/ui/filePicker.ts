@@ -25,7 +25,10 @@ class NotePickerModal extends FuzzySuggestModal<TFile> {
     }
 
     onClose(): void {
-        if (!this.settled) this.resolveSelection(null);
+        // Selection may be delivered immediately after the picker closes.
+        queueMicrotask(() => {
+            if (!this.settled) this.resolveSelection(null);
+        });
     }
 }
 
