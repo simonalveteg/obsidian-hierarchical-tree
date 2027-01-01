@@ -409,6 +409,101 @@ test('reveal expands every occurrence while keeping the chosen occurrence', () =
     assert.ok(store.expanded.has(other.key));
 });
 
+test('button reveal cycles in tree order and restarts after selection changes', () => {
+    const note = { path: 'Note.md', basename: 'Note' };
+    const occurrence = (key) => ({
+        ...file('Note'),
+        key,
+        file: note,
+    });
+    const first = occurrence('group:test/First.md/Note.md');
+    const second = occurrence('group:test/Second.md/Note.md');
+    const third = occurrence('group:other/Note.md');
+    const firstParent = { ...file('First'), key: 'group:test/First.md', children: [first] };
+    const secondParent = { ...file('Second'), key: 'group:test/Second.md', children: [second] };
+    const group = (id, children) => ({
+        kind: 'group',
+        key: `group:${id}`,
+        group: { id, label: id },
+        children,
+        icon: null,
+    });
+    const store = new TreeStore();
+    store.roots = [group('test', [firstParent, secondParent]), group('other', [third])];
+    store.selectNote(second.key, { file: note, parent: secondParent.file, groupId: 'test' });
+
+    store.revealNext(note.path);
+    assert.equal(store.selectedKey, second.key);
+    assert.ok(store.expanded.has(firstParent.key));
+    assert.ok(store.expanded.has(secondParent.key));
+    store.revealNext(note.path);
+    assert.equal(store.selectedKey, third.key);
+    store.reveal(note.path);
+    store.revealNext(note.path);
+    assert.equal(store.selectedKey, first.key);
+    store.revealNext(note.path);
+    assert.equal(store.selectedKey, second.key);
+
+    store.selectNote(first.key, { file: note, parent: firstParent.file, groupId: 'test' });
+    store.revealNext(note.path);
+    assert.equal(store.selectedKey, first.key);
+    store.revealNext(note.path);
+    assert.equal(store.selectedKey, second.key);
+    store.resetRevealCycle();
+    store.revealNext(note.path);
+    assert.equal(store.selectedKey, second.key);
+
+    store.roots = [group('other', [third])];
+    store.revealNext(note.path);
+    assert.equal(store.selectedKey, third.key);
+    store.revealNext(note.path);
+    assert.equal(store.selectedKey, third.key);
+});
+
+test('button reveal cycles only displayed search results and ignores absent notes', () => {
+    const note = { path: 'Note.md', basename: 'Note' };
+    const makeGroup = (id) => {
+        const node = { ...file('Note'), key: `group:${id}/Note.md`, file: note };
+        return {
+            kind: 'group',
+            key: `group:${id}`,
+            group: { id, label: id },
+            children: [node],
+            icon: null,
+        };
+    };
+    const first = makeGroup('first');
+    const second = makeGroup('second');
+    const store = new TreeStore();
+    store.roots = [first, second];
+    store.selectNote(first.children[0].key, { file: note, parent: null, groupId: 'first' });
+    const results = () => new Map([
+        ['second', [{ node: second.children[0], parent: null }]],
+        ['first', [{ node: first.children[0], parent: null }]],
+    ]);
+    store.searchResults = results();
+    store.revealNext(note.path);
+    assert.equal(store.selectedKey, first.children[0].key);
+    store.revealNext(note.path);
+    assert.equal(store.selectedKey, second.children[0].key);
+    store.searchResults = results();
+    store.revealNext(note.path);
+    assert.equal(store.selectedKey, second.children[0].key);
+    store.revealNext(note.path);
+    assert.equal(store.selectedKey, first.children[0].key);
+
+    store.searchResults = new Map();
+    const revision = store.revealRevision;
+    store.revealNext(note.path);
+    assert.equal(store.selectedKey, first.children[0].key);
+    assert.equal(store.revealRevision, revision);
+    store.searchResults = new Map([
+        ['second', [{ node: second.children[0], parent: null }]],
+    ]);
+    store.revealNext(note.path);
+    assert.equal(store.selectedKey, second.children[0].key);
+});
+
 test('menu reparenting chooses the closest destination occurrence in the source group', () => {
     const note = { path: 'Note.md', basename: 'Note' };
     const parent = { path: 'Parent.md', basename: 'Parent' };
@@ -881,6 +976,31 @@ test('reveal centers only the chosen occurrence, including repeated reveals', as
         async () => new Promise((resolve) => window.setTimeout(resolve, 50)),
     );
     assert.equal(container.scrollTop, 26 * 28 + 14 - 200);
+    await act(async () => {
+        store.expanded.delete(groups[0].key);
+        container.scrollTo({ top: 0 });
+    });
+    await act(async () => store.revealNext(note.path));
+    assert.equal(store.selectedKey, groups[0].children[25].key);
+    assert.ok(store.expanded.has(groups[0].key));
+    assert.equal(container.scrollTop, 26 * 28 + 14 - 200);
+    await act(async () => store.revealNext(note.path));
+    assert.equal(store.selectedKey, chosen.key);
+    assert.equal(container.scrollTop, expectedScroll);
+    await act(async () => store.revealNext(note.path));
+    assert.equal(store.selectedKey, groups[0].children[25].key);
+    assert.equal(container.scrollTop, 26 * 28 + 14 - 200);
+    await act(async () => {
+        store.searchResults = new Map(groups.map(({ group, children }) => [
+            group.id,
+            [{ node: children[25], parent: null }],
+        ]));
+    });
+    await act(async () => store.revealNext(note.path));
+    assert.equal(store.selectedKey, groups[0].children[25].key);
+    await act(async () => store.revealNext(note.path));
+    assert.equal(store.selectedKey, chosen.key);
+    assert.ok(container.querySelector(`[data-key="${chosen.key}"] .is-reveal-target`));
     await act(async () => root.unmount());
     container.remove();
 });

@@ -63,7 +63,7 @@ export function createTreeToolbar(
     );
     const revealButton = createButton(
         toolbar,
-        'Auto-reveal current file',
+        'Auto-reveal current note',
         'gallery-vertical',
         () => {
             store.autoReveal = !store.autoReveal;
@@ -74,11 +74,11 @@ export function createTreeToolbar(
     );
     const revealCurrentButton = createButton(
         toolbar,
-        'Reveal current file',
+        'Reveal current note',
         'crosshair',
         () => {
             const file = app.workspace.getActiveFile();
-            if (file) store.reveal(file.path);
+            if (file) store.revealNext(file.path);
         },
     );
     const collapseButton = createButton(toolbar, 'Expand all', null, () => {
@@ -163,7 +163,13 @@ export function createTreeToolbar(
         revealCurrentButton.disabled = !app.workspace.getActiveFile();
     };
     const destroy = store.subscribe(update);
-    const fileOpenRef = app.workspace.on('file-open', () => update());
+    let activePath = app.workspace.getActiveFile()?.path ?? null;
+    const fileOpenRef = app.workspace.on('file-open', () => {
+        const nextPath = app.workspace.getActiveFile()?.path ?? null;
+        if (nextPath !== activePath) store.resetRevealCycle();
+        activePath = nextPath;
+        update();
+    });
     update();
 
     return {

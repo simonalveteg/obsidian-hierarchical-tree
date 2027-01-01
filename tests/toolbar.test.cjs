@@ -53,13 +53,15 @@ test('toolbar search icons and reveal controls work', () => {
     let activeFile = null;
     const listeners = new Map();
     const revealed = [];
+    let cycleResets = 0;
     const searchChanges = [];
     const store = {
         autoReveal: false,
         expanded: new Set(),
         roots: [],
         subscribe: () => () => {},
-        reveal: (path) => revealed.push(path),
+        revealNext: (path) => revealed.push(path),
+        resetRevealCycle: () => cycleResets++,
     };
     const workspace = {
         getActiveFile: () => activeFile,
@@ -79,7 +81,7 @@ test('toolbar search icons and reveal controls work', () => {
         (query, open) => searchChanges.push({ query, open }),
     );
     const revealButton = container.querySelector(
-        '[aria-label="Reveal current file"]',
+        '[aria-label="Reveal current note"]',
     );
     const searchInput = container.querySelector('.note-tree-search-input');
     const searchIcon = container.querySelector('.note-tree-search-icon');
@@ -103,12 +105,17 @@ test('toolbar search icons and reveal controls work', () => {
     for (const callback of listeners.values()) callback(activeFile);
     assert.equal(revealButton.disabled, false);
     revealButton.click();
-    assert.deepEqual(revealed, ['Notes/current.md']);
+    revealButton.click();
+    assert.deepEqual(revealed, ['Notes/current.md', 'Notes/current.md']);
     assert.equal(store.autoReveal, false);
+    assert.equal(cycleResets, 1);
+    for (const callback of listeners.values()) callback(activeFile);
+    assert.equal(cycleResets, 1);
 
     activeFile = null;
     for (const callback of listeners.values()) callback(activeFile);
     assert.ok(revealButton.disabled);
+    assert.equal(cycleResets, 2);
 
     toolbar.destroy();
     assert.equal(listeners.size, 0);

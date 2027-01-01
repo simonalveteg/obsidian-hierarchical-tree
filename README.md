@@ -11,7 +11,7 @@ If you create a new note as a child of an existing note, it will be placed into 
 - Browse your notes as a hierarchical tree
 - Pin notes and their descendants in a Shortcuts tree
 - Pin notes to the top of their siblings in every parent and group
-- Reveal the currently open note in the tree from the toolbar
+- Reveal the currently open note from the toolbar; press again to cycle through its tree occurrences. While searching, cycling is limited to displayed results
 - Use the search function to quickly filter the tree by note title and content
 - Add icons to notes with icon rules, or set one per note
 - Easily export notes and their attachments to a zip file

@@ -2,6 +2,20 @@ import type { TFile } from 'obsidian';
 import type { NoteRef } from '../core/notes';
 import type { TreeNode } from '../core/tree';
 
+type TreeMatch = { node: TreeNode; ancestors: string[] };
+
+function findMatches(
+    node: TreeNode,
+    path: string,
+    ancestors: string[],
+): TreeMatch[] {
+    if (node.kind === 'file' && node.file.path === path)
+        return [{ node, ancestors }];
+    return node.children.flatMap((child) =>
+        findMatches(child, path, [...ancestors, node.key]),
+    );
+}
+
 class ObservableSet<T> extends Set<T> {
     constructor(private readonly changed: () => void) {
         super();
@@ -43,6 +57,11 @@ export class TreeStore {
     private selectionAnchorKey: string | null = null;
     private selectionGroupId: string | null = null;
     private pendingMovedSelection: { key: string; path: string } | null = null;
+    private revealCycle: {
+        path: string;
+        key: string;
+        searchResults: TreeStore['searchResults'];
+    } | null = null;
     focusedKey: string | null = null;
     expanded = new ObservableSet<string>(() => this.notify());
     dragging: {
@@ -57,6 +76,8 @@ export class TreeStore {
             set: (target, property, value) => {
                 const changed = Reflect.get(target, property) !== value;
                 const result = Reflect.set(target, property, value);
+                if (changed && property === 'searchResults')
+                    target.revealCycle = null;
                 if (
                     changed &&
                     typeof property === 'string' &&
@@ -64,6 +85,7 @@ export class TreeStore {
                         'revision',
                         'selectionAnchorKey',
                         'selectionGroupId',
+                        'revealCycle',
                     ].includes(property)
                 ) {
                     target.notify();
@@ -86,6 +108,8 @@ export class TreeStore {
     }
 
     selectNote(key: string, note: NoteRef): void {
+        if (this.selectedPath !== note.file.path || this.selectedKey !== key)
+            this.resetRevealCycle();
         this.pendingMovedSelection = null;
         this.selectedPath = note.file.path;
         this.selectedKey = key;
@@ -210,7 +234,64 @@ export class TreeStore {
         }
     }
 
-    reveal(path: string): void {
+    resetRevealCycle(): void {
+        this.revealCycle = null;
+    }
+
+    revealNext(path: string): void {
+        const treeMatches = this.roots.flatMap((root) =>
+            findMatches(root, path, []).map(({ node }) => node.key),
+        );
+        const treeMatchKeys = new Set(treeMatches);
+        const matches = this.searchResults
+            ? this.roots.flatMap((root) =>
+                  root.kind === 'group'
+                      ? (this.searchResults?.get(root.group.id) ?? [])
+                            .filter(
+                                ({ node }) =>
+                                    node.kind === 'file' &&
+                                    node.file.path === path &&
+                                    treeMatchKeys.has(node.key),
+                            )
+                            .map(({ node }) => node.key)
+                      : [],
+              )
+            : treeMatches;
+        if (!matches.length) return;
+
+        const cycle = this.revealCycle;
+        const continuing =
+            cycle?.path === path &&
+            cycle.key === this.selectedKey &&
+            this.selectedPath === path &&
+            cycle.searchResults === this.searchResults &&
+            matches.includes(cycle.key);
+        const focusedRoot = this.roots.find(
+            (root) =>
+                root.kind === 'group' &&
+                (this.focusedKey === root.key ||
+                    this.focusedKey?.startsWith(`${root.key}/`)) &&
+                this.expanded.has(root.key),
+        );
+        const current =
+            (this.selectedPath === path &&
+            matches.includes(this.selectedKey ?? '')
+                ? this.selectedKey
+                : null) ??
+            (matches.includes(this.focusedKey ?? '')
+                ? this.focusedKey
+                : null) ??
+            matches.find((key) => key.startsWith(`${focusedRoot?.key}/`)) ??
+            matches[0]!;
+        const key = continuing
+            ? matches[(matches.indexOf(cycle.key) + 1) % matches.length]!
+            : current;
+        this.pendingMovedSelection = null;
+        this.reveal(path, key);
+        this.revealCycle = { path, key, searchResults: this.searchResults };
+    }
+
+    reveal(path: string, preferredKey?: string): void {
         this.revealRevision++;
         const previousKey =
             this.selectedPath === path ? this.selectedKey : null;
@@ -226,25 +307,19 @@ export class TreeStore {
                     this.focusedKey?.startsWith(`${root.key}/`)) &&
                 this.expanded.has(root.key),
         );
-        function findMatches(
-            node: TreeNode,
-            ancestors: string[],
-        ): { node: TreeNode; ancestors: string[] }[] {
-            if (node.kind === 'file' && node.file.path === path) {
-                return [{ node, ancestors }];
-            }
-            const matches: { node: TreeNode; ancestors: string[] }[] = [];
-            for (const child of node.children) {
-                matches.push(...findMatches(child, [...ancestors, node.key]));
-            }
-            return matches;
-        }
-        const matches = this.roots.flatMap((root) => findMatches(root, []));
+        const matches = this.roots.flatMap((root) =>
+            findMatches(root, path, []),
+        );
         const pending = this.pendingMovedSelection;
         const pendingMatch =
             pending && matches.find((match) => match.node.key === pending.key);
         if (pending && !pendingMatch) {
             this.selectedKey = pending.key;
+            if (
+                this.revealCycle?.path !== path ||
+                this.revealCycle.key !== pending.key
+            )
+                this.resetRevealCycle();
             return;
         }
         if (pendingMatch) {
@@ -260,8 +335,11 @@ export class TreeStore {
                 match.node.kind === 'file' &&
                 match.node.file.path === path,
         );
-        const focusedMatches = focusedRoot ? findMatches(focusedRoot, []) : [];
+        const focusedMatches = focusedRoot
+            ? findMatches(focusedRoot, path, [])
+            : [];
         const match =
+            matches.find((candidate) => candidate.node.key === preferredKey) ||
             pendingMatch ||
             previousMatch ||
             focusedMatch ||
@@ -286,5 +364,10 @@ export class TreeStore {
         if (!this.roots.some(containsFocus)) {
             this.focusedKey = this.selectedKey ?? this.roots[0]?.key ?? null;
         }
+        if (
+            this.revealCycle?.path !== path ||
+            this.revealCycle.key !== this.selectedKey
+        )
+            this.resetRevealCycle();
     }
 }
