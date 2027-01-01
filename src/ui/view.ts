@@ -204,6 +204,7 @@ export class NoteTreeView extends ItemView {
             this.sortControls,
             (query, open) => this.handleSearchChange(query, open),
             (enabled) => this.setAutoReveal(enabled),
+            () => this.searchableFiles(),
         );
         this.toolbarDestroy = toolbar.destroy;
         this.searchStatus = this.contentEl.createDiv({
@@ -760,19 +761,23 @@ export class NoteTreeView extends ItemView {
         }, 200);
     }
 
-    private async runSearch(requestId: number) {
-        const rawQuery = this.searchQuery;
-        const query = rawQuery.toLocaleLowerCase();
-        if (!query) return;
-        const parsedQuery = parseSearchQuery(rawQuery);
-
-        const files = [
+    private searchableFiles(): TFile[] {
+        return [
             ...new Map(
                 this.store.roots
                     .flatMap(collectFiles)
                     .map((file) => [file.path, file] as const),
             ).values(),
         ];
+    }
+
+    private async runSearch(requestId: number) {
+        const rawQuery = this.searchQuery;
+        const query = rawQuery.toLocaleLowerCase();
+        if (!query) return;
+        const parsedQuery = parseSearchQuery(rawQuery);
+
+        const files = this.searchableFiles();
         const matchingPaths = new Set<string>();
         let nextIndex = 0;
         const worker = async () => {

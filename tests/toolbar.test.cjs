@@ -23,18 +23,22 @@ prototype.createSpan = function (options) {
     return this.createEl('span', options);
 };
 
-const transformed = esbuild.transformSync(
-    require('node:fs').readFileSync('src/ui/toolbar.ts', 'utf8'),
-    { loader: 'ts', format: 'cjs' },
-);
+const [{ text: toolbarCode }] = esbuild.buildSync({
+    entryPoints: ['src/ui/toolbar.ts'],
+    bundle: true,
+    write: false,
+    format: 'cjs',
+    external: ['obsidian', '../actions/*', './menu'],
+}).outputFiles;
 const compiled = { exports: {} };
 const obsidian = {
     Notice: class {},
     setIcon(element, icon) {
         element.setAttribute('data-icon', icon);
     },
+    getAllTags: (cache) => cache.tags ?? [],
 };
-new Function('require', 'module', 'exports', transformed.code)(
+new Function('require', 'module', 'exports', toolbarCode)(
     (name) =>
         ({
             obsidian,
@@ -110,6 +114,7 @@ test('toolbar search icons and reveal controls work', () => {
         {},
         (query, open) => searchChanges.push({ query, open }),
         (enabled) => autoRevealChanges.push(enabled),
+        () => [],
     );
     const revealButton = container.querySelector(
         '[aria-label="Reveal current note"]',
@@ -237,6 +242,107 @@ test('toolbar search icons and reveal controls work', () => {
 
     toolbar.destroy();
     assert.equal(listeners.size, 0);
+});
+
+test('filters suggest values from searchable notes', () => {
+    const files = [
+        { path: 'Work/Big plans/Alpha.md', basename: 'Alpha' },
+        { path: 'Beta.md', basename: 'Beta' },
+    ];
+    const caches = new Map([
+        [
+            files[0],
+            {
+                tags: ['#project/active'],
+                headings: [{ heading: 'Next steps' }],
+                frontmatter: { status: ['In progress'], up: '[[Beta|B]]' },
+            },
+        ],
+        [files[1], { tags: ['#idea'], frontmatter: { Status: 'Done' } }],
+    ]);
+    const container = document.createElement('div');
+    const queries = [];
+    createTreeToolbar(
+        {
+            metadataCache: { getFileCache: (file) => caches.get(file) },
+            workspace: {
+                getActiveFile: () => null,
+                on: () => ({}),
+                offref: () => {},
+            },
+        },
+        container,
+        { expanded: new Set(), subscribe: () => () => {} },
+        {},
+        (query) => queries.push(query),
+        () => {},
+        () => files,
+    );
+    const input = container.querySelector('input');
+    const popup = container.querySelector('.note-tree-search-suggestions');
+    const type = (value, cursor = value.length) => {
+        input.value = value;
+        input.setSelectionRange(cursor, cursor);
+        input.dispatchEvent(new dom.window.Event('input'));
+    };
+    const labels = () =>
+        popup.hidden
+            ? []
+            : [...popup.querySelectorAll('[role="option"]')].map(
+                  (option) => option.firstChild.textContent,
+              );
+    const pick = (label) =>
+        [...popup.querySelectorAll('[role="option"]')]
+            .find((option) => option.firstChild.textContent === label)
+            .click();
+    const press = (key) =>
+        input.dispatchEvent(
+            new dom.window.KeyboardEvent('keydown', {
+                key,
+                cancelable: true,
+            }),
+        );
+
+    type('tag:');
+    assert.deepEqual(labels(), ['#idea', '#project', '#project/active']);
+    type('-tag:#act');
+    press('ArrowDown');
+    press('Enter');
+    assert.equal(input.value, '-tag:#project/active ');
+    assert.equal(queries.at(-1), input.value);
+    assert.ok(popup.hidden);
+
+    type('path:big');
+    assert.deepEqual(labels(), ['Work/Big plans/']);
+    pick('Work/Big plans/');
+    assert.equal(input.value, 'path:"Work/Big plans/" ');
+
+    type('file:al rest', 'file:al'.length);
+    pick('Alpha');
+    assert.equal(input.value, 'file:Alpha rest');
+
+    type('section:"next st');
+    pick('Next steps');
+    assert.equal(input.value, 'section:"Next steps" ');
+
+    type('[');
+    assert.deepEqual(labels(), ['status', 'up']);
+    pick('status');
+    assert.equal(input.value, '[status:]');
+    assert.deepEqual(labels(), ['Done', 'In progress']);
+    pick('In progress');
+    assert.equal(input.value, '[status:In progress] ');
+    type('[up:');
+    assert.deepEqual(labels(), ['Beta']);
+
+    type('');
+    type('ta');
+    pick('tag:');
+    assert.equal(input.value, 'tag:');
+    assert.equal(labels().length, 3);
+
+    type('line:');
+    assert.equal(labels().length, 6);
 });
 
 test('auto-reveal changes are saved in order and restored in a new view', async () => {

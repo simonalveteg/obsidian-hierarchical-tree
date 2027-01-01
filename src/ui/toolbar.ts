@@ -1,23 +1,10 @@
-import { Notice, setIcon, type App } from 'obsidian';
+import { Notice, setIcon, type App, type TFile } from 'obsidian';
 import type { TreeNode } from '../core/tree';
 import type { TreeStore } from './store';
 import { addChildNote, focusNoteName } from '../actions/createNote';
 import { noteActionNotice } from '../actions/notices';
 import { type SortControls, showSortMenu } from './menu';
-
-const SEARCH_SUGGESTIONS = [
-    { operator: 'path:', description: 'match path of the file' },
-    { operator: 'file:', description: 'match file name' },
-    { operator: 'tag:', description: 'search for tags' },
-    { operator: 'line:', description: 'search keywords on same line' },
-    {
-        operator: 'section:',
-        description: 'search keywords under same heading',
-    },
-    { operator: '[property]', description: 'match property' },
-];
-
-let nextSearchSuggestionsId = 0;
+import { createSearchSuggestions } from './searchSuggestions';
 
 function expandAll(nodes: TreeNode[], expanded: Set<string>): void {
     for (const node of nodes) {
@@ -51,6 +38,7 @@ export function createTreeToolbar(
     sort: SortControls,
     onSearchChange: (query: string, open: boolean) => void,
     onAutoRevealChange: (enabled: boolean) => void,
+    getSearchFiles: () => TFile[],
 ) {
     const toolbar = container.createDiv({
         cls: 'note-tree-toolbar',
@@ -144,136 +132,26 @@ export function createTreeToolbar(
             'aria-expanded': 'false',
         },
     });
-    const suggestionsId = `note-tree-search-suggestions-${nextSearchSuggestionsId++}`;
-    const suggestions = searchControl.createDiv({
-        cls: 'note-tree-search-suggestions',
-        attr: { hidden: '' },
-    });
-    const suggestionsHeader = suggestions.createDiv({
-        cls: 'note-tree-search-suggestions-header',
-    });
-    const suggestionsTitle = suggestionsHeader.createSpan();
-    suggestionsTitle.textContent = 'Search options';
-    const suggestionsList = suggestions.createDiv({
-        cls: 'note-tree-search-suggestions-list',
-        attr: {
-            id: suggestionsId,
-            role: 'listbox',
-            'aria-label': 'Search options',
+    const suggestions = createSearchSuggestions(
+        app,
+        searchControl,
+        searchInput,
+        getSearchFiles,
+        () => {
+            clearButton.hidden = !searchInput.value;
+            onSearchChange(searchInput.value, true);
         },
-    });
-    searchInput.setAttribute('aria-controls', suggestionsId);
-    let activeSuggestion = -1;
-    const suggestionButtons = SEARCH_SUGGESTIONS.map((suggestion, index) => {
-        const button = suggestionsList.createEl('button', {
-            cls: 'note-tree-search-suggestion',
-            attr: {
-                id: `${suggestionsId}-option-${index}`,
-                type: 'button',
-                role: 'option',
-                'aria-selected': 'false',
-            },
-        });
-        const operator = button.createSpan({
-            cls: 'note-tree-search-suggestion-operator',
-        });
-        operator.textContent = suggestion.operator;
-        const description = button.createSpan({
-            cls: 'note-tree-search-suggestion-description',
-        });
-        description.textContent = suggestion.description;
-        button.addEventListener('pointerdown', (event) =>
-            event.preventDefault(),
-        );
-        button.addEventListener('click', () => applySuggestion(index));
-        return button;
-    });
+    );
     const clearButton = createButton(searchControl, 'Clear search', 'x', () => {
         searchInput.value = '';
         clearButton.hidden = true;
-        setSuggestionsOpen(false);
+        suggestions.close();
         onSearchChange('', searchOpen);
         searchInput.focus();
     });
     clearButton.classList.add('note-tree-search-clear');
     clearButton.hidden = true;
     let searchOpen = false;
-
-    function setSuggestionsOpen(open: boolean) {
-        suggestions.hidden = !open;
-        searchInput.setAttribute('aria-expanded', String(open));
-        activeSuggestion = -1;
-        for (const button of suggestionButtons)
-            button.setAttribute('aria-selected', 'false');
-        searchInput.removeAttribute('aria-activedescendant');
-    }
-
-    function applySuggestion(index: number) {
-        const suggestion = SEARCH_SUGGESTIONS[index];
-        if (!suggestion) return;
-        const value = searchInput.value;
-        const start = searchInput.selectionStart ?? value.length;
-        const end = searchInput.selectionEnd ?? start;
-        const before = value.slice(0, start);
-        const tokenStart = before.search(/\S+$/);
-        const replaceStart = tokenStart < 0 ? start : tokenStart;
-        const after = value.slice(end);
-        const nextSpace = after.search(/\s/);
-        const tokenEnd = nextSpace < 0 ? value.length : end + nextSpace;
-        const currentToken = value.slice(replaceStart, tokenEnd);
-        const negativePrefix = currentToken.startsWith('-') ? '-' : '';
-        const operatorToken = currentToken.slice(negativePrefix.length);
-        const completesOperator =
-            currentToken.length > 0 &&
-            suggestion.operator
-                .toLocaleLowerCase()
-                .startsWith(operatorToken.toLocaleLowerCase());
-        const insertionStart = completesOperator ? replaceStart : start;
-        const insertionEnd = completesOperator ? tokenEnd : end;
-        const prefix =
-            completesOperator ||
-            insertionStart === 0 ||
-            /\s/.test(value[insertionStart - 1] ?? '')
-                ? ''
-                : ' ';
-        const suffix =
-            completesOperator ||
-            insertionEnd === value.length ||
-            /\s/.test(value[insertionEnd] ?? '')
-                ? ''
-                : ' ';
-        const exclusion = completesOperator ? negativePrefix : '';
-        const insertion = `${prefix}${exclusion}${suggestion.operator}${suffix}`;
-        searchInput.value =
-            value.slice(0, insertionStart) +
-            insertion +
-            value.slice(insertionEnd);
-        const operatorStart = insertionStart + prefix.length + exclusion.length;
-        if (suggestion.operator === '[property]') {
-            searchInput.setSelectionRange(
-                operatorStart + 1,
-                operatorStart + 'property'.length + 1,
-            );
-        } else {
-            const cursor = operatorStart + suggestion.operator.length;
-            searchInput.setSelectionRange(cursor, cursor);
-        }
-        clearButton.hidden = !searchInput.value;
-        setSuggestionsOpen(false);
-        onSearchChange(searchInput.value, true);
-        searchInput.focus();
-    }
-
-    function selectActiveSuggestion(index: number) {
-        activeSuggestion =
-            (index + suggestionButtons.length) % suggestionButtons.length;
-        suggestionButtons.forEach((button, buttonIndex) => {
-            const selected = buttonIndex === activeSuggestion;
-            button.setAttribute('aria-selected', String(selected));
-            if (selected)
-                searchInput.setAttribute('aria-activedescendant', button.id);
-        });
-    }
 
     function setSearchOpen(open: boolean) {
         searchOpen = open;
@@ -288,47 +166,25 @@ export function createTreeToolbar(
         } else {
             searchInput.value = '';
             clearButton.hidden = true;
-            setSuggestionsOpen(false);
+            suggestions.close();
             onSearchChange('', false);
         }
     }
 
     searchInput.addEventListener('input', () => {
         clearButton.hidden = !searchInput.value;
-        setSuggestionsOpen(Boolean(searchInput.value.trim()));
+        suggestions.refresh();
         onSearchChange(searchInput.value, true);
     });
-    searchInput.addEventListener('focus', () => {
-        if (searchInput.value.trim()) setSuggestionsOpen(true);
+    searchInput.addEventListener('focus', () => suggestions.refresh());
+    searchInput.addEventListener('click', () => suggestions.refresh());
+    searchInput.addEventListener('keyup', (event) => {
+        if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key))
+            suggestions.refresh();
     });
-    searchInput.addEventListener('blur', () => setSuggestionsOpen(false));
+    searchInput.addEventListener('blur', () => suggestions.close());
     searchInput.addEventListener('keydown', (event) => {
-        if (!suggestions.hidden) {
-            if (event.key === 'ArrowDown') {
-                event.preventDefault();
-                selectActiveSuggestion(activeSuggestion + 1);
-                return;
-            }
-            if (event.key === 'ArrowUp') {
-                event.preventDefault();
-                selectActiveSuggestion(
-                    activeSuggestion < 0
-                        ? suggestionButtons.length - 1
-                        : activeSuggestion - 1,
-                );
-                return;
-            }
-            if (event.key === 'Enter' && activeSuggestion >= 0) {
-                event.preventDefault();
-                applySuggestion(activeSuggestion);
-                return;
-            }
-            if (event.key === 'Escape') {
-                event.preventDefault();
-                setSuggestionsOpen(false);
-                return;
-            }
-        }
+        if (suggestions.handleKey(event)) return;
         if (event.key === 'Escape') {
             event.preventDefault();
             setSearchOpen(false);
