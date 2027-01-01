@@ -44,6 +44,7 @@ interface Entry {
     node: TreeNode;
     parent: TFile | null;
     children: string[];
+    matched?: boolean;
 }
 
 interface Props {
@@ -89,22 +90,42 @@ function GroupTree({
                 visit(child, node.kind === 'file' ? node.file : parent);
         };
         if (searching) {
+            const included = new Set(searchRows.map(({ node }) => node.key));
             index.set(root.key, {
                 node: root,
                 parent: null,
-                children: searchRows.map(({ node }) => node.key),
+                children: root.children
+                    .filter((child) => included.has(child.key))
+                    .map((child) => child.key),
             });
-            for (const { node, parent } of searchRows)
-                index.set(node.key, { node, parent, children: [] });
+            for (const { node, parent, matched } of searchRows)
+                index.set(node.key, {
+                    node,
+                    parent,
+                    matched,
+                    children: node.children
+                        .filter((child) => included.has(child.key))
+                        .map((child) => child.key),
+                });
         } else visit(root, null);
         return index;
     }, [root, searching, store.searchResults, groupId]);
     const expandedKey = JSON.stringify([...store.expanded]);
+    const searchCollapsedKey = JSON.stringify([...store.searchCollapsed]);
     const expandedItems = useMemo(() => {
+        if (searching) {
+            const collapsed = new Set(JSON.parse(searchCollapsedKey) as string[]);
+            return [...entries.values()]
+                .filter(
+                    (entry) =>
+                        (entry.node.kind === 'group' || entry.children.length > 0) &&
+                        !collapsed.has(entry.node.key),
+                )
+                .map((entry) => entry.node.key);
+        }
         const expanded = JSON.parse(expandedKey) as string[];
-        if (searching && !expanded.includes(root.key)) expanded.push(root.key);
         return expanded;
-    }, [expandedKey, searching, root.key]);
+    }, [expandedKey, searchCollapsedKey, entries, searching]);
     const container = useRef<HTMLDivElement>(null);
     const virtualizerRef = useRef<ReturnType<
         typeof useVirtualizer<HTMLElement, Element>
@@ -117,17 +138,25 @@ function GroupTree({
         setExpandedItems: (value) => {
             const next =
                 typeof value === 'function'
-                    ? value([...store.expanded])
+                    ? value(expandedItems)
                     : value;
+            if (searching) {
+                const nextKeys = new Set(next);
+                const collapsed = new Set(store.searchCollapsed);
+                for (const entry of entries.values()) {
+                    if (entry.node.kind !== 'group' && !entry.children.length)
+                        continue;
+                    if (nextKeys.has(entry.node.key))
+                        collapsed.delete(entry.node.key);
+                    else collapsed.add(entry.node.key);
+                }
+                store.searchCollapsed.replace(collapsed);
+                return;
+            }
             for (const key of [...store.expanded])
                 if (!next.includes(key)) store.expanded.delete(key);
             for (const key of next)
-                if (!(
-                    searching &&
-                    key === root.key &&
-                    !store.expanded.has(key)
-                ))
-                    store.expanded.add(key);
+                store.expanded.add(key);
         },
         setFocusedItem: (value) => {
             store.focusedKey =
@@ -370,7 +399,7 @@ function TreeRow({
         else if (file) {
             store.selectNote(node.key, { file, parent, groupId });
             actions.onOpen(file, event.ctrlKey || event.metaKey);
-        } else if (!searching) toggle();
+        } else toggle();
     };
     const startDrag = (event: DragEvent<HTMLDivElement>) => {
         event.stopPropagation();
@@ -414,7 +443,8 @@ function TreeRow({
             dragging &&
             (await actions.tryDrop(dragging.notes, file, add))
         ) {
-            store.expanded.add(node.key);
+            if (searching) store.searchCollapsed.delete(node.key);
+            else store.expanded.add(node.key);
             if (
                 dragging.notes.some(
                     (note) => note.file.path === dragging.primary.file.path,
@@ -447,7 +477,7 @@ function TreeRow({
                 if (file) {
                     store.selectNote(node.key, { file, parent, groupId });
                     actions.onOpen(file);
-                } else if (!searching) toggle();
+                } else toggle();
             }}
             onFocus={(event) => {
                 event.stopPropagation();
@@ -500,7 +530,7 @@ function TreeRow({
             }
         >
             <div
-                className={`note-tree-row${selected ? ' is-selected' : ''}${node.key === store.selectedKey ? ' is-reveal-target' : ''}${dragOver === 'move' ? ' note-tree-drop-target' : ''}${dragOver === 'add' ? ' note-tree-drop-target-add' : ''}`}
+                className={`note-tree-row${selected ? ' is-selected' : ''}${searching && file && !entry.matched ? ' is-search-context' : ''}${node.key === store.selectedKey ? ' is-reveal-target' : ''}${dragOver === 'move' ? ' note-tree-drop-target' : ''}${dragOver === 'add' ? ' note-tree-drop-target-add' : ''}`}
                 style={
                     { '--level': level, pointerEvents: 'auto' } as CSSProperties
                 }
@@ -510,7 +540,7 @@ function TreeRow({
                     <span
                         onClick={(event) => {
                             event.stopPropagation();
-                            if (!searching) toggle();
+                            toggle();
                         }}
                     >
                         <Icon

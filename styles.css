@@ -34,6 +34,7 @@
 
 .note-tree-search-control {
     position: relative;
+    z-index: 101;
     flex: 1 1 auto;
     min-width: 0;
 }
@@ -44,6 +45,77 @@
         var(--size-4-2) + var(--icon-s) + var(--size-2-2)
     );
     padding-inline-end: calc(24px + var(--size-2-2));
+}
+
+.note-tree-search-suggestions {
+    position: absolute;
+    z-index: var(--layer-popover);
+    inset-inline: 0;
+    top: calc(100% + var(--size-2-2));
+    max-height: 320px;
+    overflow-y: auto;
+    border: 1px solid var(--background-modifier-border-hover);
+    border-radius: var(--radius-m);
+    background: var(--color-base-05, var(--background-primary-alt));
+    box-shadow: var(--shadow-l);
+}
+
+.note-tree-search-suggestions[hidden] {
+    display: none;
+}
+
+.note-tree-search-suggestions-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--size-4-2) calc(var(--size-4-2) + var(--size-2-2))
+        var(--size-2-1);
+    color: var(--text-muted);
+    font-size: var(--font-ui-smaller);
+}
+
+.note-tree-search-suggestions-list {
+    display: flex;
+    flex-direction: column;
+    padding: 0 var(--size-2-2) var(--size-2-2);
+}
+
+.note-tree-search-suggestion {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: var(--size-4-1);
+    width: 100%;
+    min-height: 26px;
+    padding: var(--size-4-1) var(--size-4-2);
+    border: none !important;
+    border-radius: var(--radius-s);
+    background: transparent !important;
+    background-color: transparent !important;
+    color: var(--text-normal);
+    text-align: start;
+    font: inherit;
+    font-size: var(--font-ui-small);
+    line-height: 1.4;
+    cursor: pointer;
+    appearance: none;
+    box-shadow: none !important;
+}
+
+.note-tree-search-suggestions .note-tree-search-suggestion:hover,
+.note-tree-search-suggestions
+    .note-tree-search-suggestion[aria-selected='true'] {
+    background: var(--background-modifier-hover) !important;
+    background-color: var(--background-modifier-hover) !important;
+}
+
+.note-tree-search-suggestion-operator {
+    color: var(--text-normal);
+    white-space: nowrap;
+}
+
+.note-tree-search-suggestion-description {
+    color: var(--text-muted);
 }
 
 .note-tree-search-input::-webkit-search-cancel-button {
@@ -746,6 +818,10 @@
     white-space: nowrap;
     color: var(--text-normal);
     font-size: var(--font-ui-small);
+}
+
+.note-tree-row.is-search-context .note-tree-name {
+    color: var(--text-muted);
 }
 
 .is-bold {

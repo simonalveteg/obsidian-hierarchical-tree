@@ -43,8 +43,36 @@ import { type SortId } from '../core/sorting';
 import Tree from './Tree';
 import { observeStickyHeaders } from './stickyHeaders';
 import type { BasesQueries } from '../core/basesQueries';
+import {
+    matchesSearchQuery,
+    parseSearchQuery,
+    searchQueryNeedsContent,
+} from '../core/search';
+import { buildSearchTree, type SearchTreeRow } from '../core/searchTree';
 
 export const VIEW_TYPE_NOTE_TREE = 'note-tree-view';
+
+function sameSearchResults(
+    previous: Map<string, SearchTreeRow[]> | null,
+    current: Map<string, SearchTreeRow[]>,
+): boolean {
+    if (!previous || previous.size !== current.size) return false;
+    for (const [groupId, rows] of current) {
+        const oldRows = previous.get(groupId);
+        if (!oldRows || oldRows.length !== rows.length) return false;
+        for (let index = 0; index < rows.length; index++) {
+            const oldRow = oldRows[index]!;
+            const row = rows[index]!;
+            if (
+                oldRow.node !== row.node ||
+                oldRow.parent !== row.parent ||
+                oldRow.matched !== row.matched
+            )
+                return false;
+        }
+    }
+    return true;
+}
 
 export class NoteTreeView extends ItemView {
     private readonly store = new TreeStore();
@@ -703,10 +731,13 @@ export class NoteTreeView extends ItemView {
     }
 
     private handleSearchChange(query: string, open: boolean) {
-        this.searchQuery = open ? query.trim() : '';
+        const nextQuery = open ? query.trim() : '';
+        if (nextQuery === this.searchQuery) return;
+        this.searchQuery = nextQuery;
         this.invalidateSearch();
         if (!this.searchQuery) {
             this.store.searchResults = null;
+            this.store.searchCollapsed.clear();
             this.setSearchStatus('');
             return;
         }
@@ -722,8 +753,6 @@ export class NoteTreeView extends ItemView {
     private scheduleSearch() {
         if (!this.searchQuery) return;
         this.invalidateSearch();
-        this.store.searchResults = new Map();
-        this.store.focusedKey = null;
         this.setSearchStatus('Searching notes...');
         this.searchTimer = window.setTimeout(() => {
             this.searchTimer = null;
@@ -732,11 +761,10 @@ export class NoteTreeView extends ItemView {
     }
 
     private async runSearch(requestId: number) {
-        const query = this.searchQuery.toLocaleLowerCase();
+        const rawQuery = this.searchQuery;
+        const query = rawQuery.toLocaleLowerCase();
         if (!query) return;
-        this.store.searchResults = new Map();
-        this.store.focusedKey = null;
-        this.setSearchStatus('Searching notes...');
+        const parsedQuery = parseSearchQuery(rawQuery);
 
         const files = [
             ...new Map(
@@ -745,30 +773,25 @@ export class NoteTreeView extends ItemView {
                     .map((file) => [file.path, file] as const),
             ).values(),
         ];
-        const matchPriorities = new Map<string, number>();
+        const matchingPaths = new Set<string>();
         let nextIndex = 0;
         const worker = async () => {
             while (requestId === this.searchRequestId) {
                 const file = files[nextIndex++];
                 if (!file) return;
                 const basename = file.basename.toLocaleLowerCase();
-                const titleIndex = basename.indexOf(query);
-                if (titleIndex >= 0) {
-                    const priority =
-                        titleIndex === 0
-                            ? basename === query
-                                ? 0
-                                : 1
-                            : /[\p{L}\p{N}_]/u.test(
-                                    basename[titleIndex - 1] ?? '',
-                                )
-                              ? 3
-                              : 2;
-                    matchPriorities.set(file.path, priority);
-                    continue;
+                if (!parsedQuery) {
+                    const titleIndex = basename.indexOf(query);
+                    if (titleIndex >= 0) {
+                        matchingPaths.add(file.path);
+                        continue;
+                    }
                 }
                 let content = this.searchCache.get(file.path);
-                if (content === undefined) {
+                if (
+                    content === undefined &&
+                    (!parsedQuery || searchQueryNeedsContent(parsedQuery))
+                ) {
                     try {
                         content = await this.app.vault.cachedRead(file);
                     } catch {
@@ -777,8 +800,19 @@ export class NoteTreeView extends ItemView {
                     if (requestId !== this.searchRequestId) return;
                     this.searchCache.set(file.path, content);
                 }
-                if (content.toLocaleLowerCase().includes(query))
-                    matchPriorities.set(file.path, 4);
+                if (parsedQuery) {
+                    if (
+                        matchesSearchQuery(
+                            this.app,
+                            file,
+                            content ?? '',
+                            parsedQuery,
+                        )
+                    )
+                        matchingPaths.add(file.path);
+                } else if (content?.toLocaleLowerCase().includes(query)) {
+                    matchingPaths.add(file.path);
+                }
             }
         };
         await Promise.all(
@@ -786,50 +820,23 @@ export class NoteTreeView extends ItemView {
         );
         if (requestId !== this.searchRequestId) return;
 
-        const results = new Map<
-            string,
-            {
-                node: Extract<TreeNode, { kind: 'file' }>;
-                parent: TFile | null;
-            }[]
-        >();
-        const visit = (
-            node: TreeNode,
-            groupId: string,
-            parent: TFile | null,
-            seenPaths: Set<string>,
-        ) => {
-            if (node.kind === 'group') {
-                for (const child of node.children)
-                    visit(child, groupId, parent, seenPaths);
-                return;
-            }
-            if (matchPriorities.has(node.file.path)) {
-                const groupResults = results.get(groupId) ?? [];
-                if (!seenPaths.has(node.file.path)) {
-                    groupResults.push({ node, parent });
-                    seenPaths.add(node.file.path);
-                }
-                results.set(groupId, groupResults);
-            }
-            for (const child of node.children)
-                visit(child, groupId, node.file, seenPaths);
-        };
-        for (const root of this.store.roots) {
-            if (root.kind === 'group')
-                visit(root, root.group.id, null, new Set());
+        const results = buildSearchTree(this.store.roots, matchingPaths);
+        if (!sameSearchResults(this.store.searchResults, results)) {
+            const previousResults = this.store.searchResults;
+            this.store.searchResults = results;
+            const rows = [...results.values()].flat();
+            if (
+                !previousResults ||
+                !this.store.focusedKey ||
+                (!rows.some(({ node }) => node.key === this.store.focusedKey) &&
+                    !this.store.roots.some(
+                        (root) => root.key === this.store.focusedKey,
+                    ))
+            )
+                this.store.focusedKey =
+                    rows.find((result) => result.matched)?.node.key ?? null;
         }
-        for (const groupResults of results.values()) {
-            groupResults.sort(
-                (left, right) =>
-                    matchPriorities.get(left.node.file.path)! -
-                    matchPriorities.get(right.node.file.path)!,
-            );
-        }
-        this.store.searchResults = results;
-        const firstResult = [...results.values()].flat()[0];
-        this.store.focusedKey = firstResult?.node.key ?? null;
-        const matchCount = matchPriorities.size;
+        const matchCount = matchingPaths.size;
         this.setSearchStatus(
             `${matchCount} matching ${matchCount === 1 ? 'note' : 'notes'}`,
         );

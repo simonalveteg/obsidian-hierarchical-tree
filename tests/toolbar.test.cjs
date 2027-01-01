@@ -79,13 +79,17 @@ test('toolbar search icons and reveal controls work', () => {
     const listeners = new Map();
     const revealed = [];
     let cycleResets = 0;
+    let updateStore = () => {};
     const searchChanges = [];
     const autoRevealChanges = [];
     const store = {
         autoReveal: false,
         expanded: new Set(),
         roots: [],
-        subscribe: () => () => {},
+        subscribe: (listener) => {
+            updateStore = listener;
+            return () => {};
+        },
         revealNext: (path) => revealed.push(path),
         resetRevealCycle: () => cycleResets++,
     };
@@ -121,9 +125,89 @@ test('toolbar search icons and reveal controls work', () => {
     searchInput.dispatchEvent(new dom.window.Event('input'));
     assert.equal(clearButton.hidden, false);
     assert.deepEqual(searchChanges.at(-1), { query: 'hello', open: true });
+    const suggestions = container.querySelector(
+        '.note-tree-search-suggestions',
+    );
+    const suggestionButtons = [
+        ...container.querySelectorAll('.note-tree-search-suggestion'),
+    ];
+    assert.equal(suggestions.hidden, false);
+    assert.equal(
+        suggestions.querySelector('.note-tree-search-suggestions-header')
+            .textContent,
+        'Search options',
+    );
+    assert.equal(
+        suggestions.querySelector('.note-tree-search-suggestions-info'),
+        null,
+    );
+    assert.equal(suggestionButtons.length, 6);
+    const pathSuggestion = suggestionButtons.find(
+        (button) =>
+            button.querySelector('.note-tree-search-suggestion-operator')
+                .textContent === 'path:',
+    );
+    pathSuggestion.click();
+    assert.equal(searchInput.value, 'hello path:');
+    assert.equal(suggestions.hidden, true);
+
     clearButton.click();
     assert.ok(clearButton.hidden);
     assert.deepEqual(searchChanges.at(-1), { query: '', open: false });
+
+    searchInput.value = 'ta';
+    searchInput.dispatchEvent(new dom.window.Event('input'));
+    const tagSuggestion = suggestionButtons.find(
+        (button) =>
+            button.querySelector('.note-tree-search-suggestion-operator')
+                .textContent === 'tag:',
+    );
+    tagSuggestion.click();
+    assert.equal(searchInput.value, 'tag:');
+
+    searchInput.value = '-ta';
+    searchInput.dispatchEvent(new dom.window.Event('input'));
+    tagSuggestion.click();
+    assert.equal(searchInput.value, '-tag:');
+    assert.deepEqual(searchChanges.at(-1), { query: '-tag:', open: true });
+
+    searchInput.value = '-';
+    searchInput.dispatchEvent(new dom.window.Event('input'));
+    pathSuggestion.click();
+    assert.equal(searchInput.value, '-path:');
+
+    searchInput.value = '-';
+    searchInput.dispatchEvent(new dom.window.Event('input'));
+    const propertySuggestion = suggestionButtons.find(
+        (button) =>
+            button.querySelector('.note-tree-search-suggestion-operator')
+                .textContent === '[property]',
+    );
+    propertySuggestion.click();
+    assert.equal(searchInput.value, '-[property]');
+    assert.equal(
+        searchInput.value.slice(searchInput.selectionStart, searchInput.selectionEnd),
+        'property',
+    );
+
+    store.expanded.add('normal');
+    store.searchResults = new Map([['test', []]]);
+    store.searchExpandableKeys = () => ['group:test', 'group:test/parent'];
+    store.searchCollapsed = new Set();
+    store.searchCollapsed.replace = function (values) {
+        this.clear();
+        for (const value of values) this.add(value);
+        updateStore();
+    };
+    updateStore();
+    container.querySelector('[aria-label="Collapse all"]').click();
+    assert.deepEqual([...store.searchCollapsed], ['group:test', 'group:test/parent']);
+    assert.deepEqual([...store.expanded], ['normal']);
+    container.querySelector('[aria-label="Expand all"]').click();
+    assert.equal(store.searchCollapsed.size, 0);
+    assert.deepEqual([...store.expanded], ['normal']);
+    store.searchResults = null;
+    updateStore();
 
     assert.ok(revealButton.disabled);
     assert.equal(revealButton.getAttribute('data-icon'), 'crosshair');

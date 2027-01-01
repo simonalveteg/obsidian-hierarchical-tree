@@ -68,7 +68,7 @@ const { createRoot } = require('react-dom/client');
 const bundled = esbuild.buildSync({
     stdin: {
         contents:
-            "export { default as Tree } from './src/ui/Tree'; export { TreeStore } from './src/ui/store'; export { observeStickyHeaders } from './src/ui/stickyHeaders';",
+            "export { default as Tree } from './src/ui/Tree'; export { TreeStore } from './src/ui/store'; export { observeStickyHeaders } from './src/ui/stickyHeaders'; export { buildSearchTree } from './src/core/searchTree';",
         resolveDir: process.cwd(),
         loader: 'ts',
     },
@@ -95,7 +95,7 @@ new Function('require', 'module', 'exports', bundled.outputFiles[0].text)(
     compiled,
     compiled.exports,
 );
-const { Tree, TreeStore, observeStickyHeaders } = compiled.exports;
+const { Tree, TreeStore, observeStickyHeaders, buildSearchTree } = compiled.exports;
 
 function file(name, children = []) {
     return {
@@ -106,6 +106,133 @@ function file(name, children = []) {
         icon: null,
     };
 }
+
+test('search preserves all matching occurrences, ancestors, and descendants', () => {
+    const shared = { path: 'Match.md', basename: 'Match' };
+    const makeBranch = (name) => {
+        const grandchild = { ...file('Grandchild'), key: `group:test/${name}/Match/Child/Grandchild` };
+        const child = { ...file('Child', [grandchild]), key: `group:test/${name}/Match/Child` };
+        const match = { ...file('Match', [child]), key: `group:test/${name}/Match`, file: shared };
+        const sibling = { ...file('Sibling'), key: `group:test/${name}/Sibling` };
+        const parent = { ...file(name, [match, sibling]), key: `group:test/${name}` };
+        return { parent, match, child, grandchild };
+    };
+    const first = makeBranch('First');
+    const second = makeBranch('Second');
+    const group = {
+        kind: 'group',
+        key: 'group:test',
+        group: { id: 'test', label: 'Test' },
+        children: [first.parent, second.parent, file('Unrelated')],
+        icon: null,
+    };
+    const rows = buildSearchTree([group], new Set([shared.path])).get('test');
+    assert.deepEqual(
+        rows.map(({ node, matched }) => [node.key, matched]),
+        [first, second].flatMap(({ parent, match, child, grandchild }) => [
+            [parent.key, false],
+            [match.key, true],
+            [child.key, false],
+            [grandchild.key, false],
+        ]),
+    );
+    assert.equal(rows[1].parent, first.parent.file);
+    assert.equal(rows[2].parent, shared);
+    assert.deepEqual(buildSearchTree([group], new Set()).get('test'), []);
+});
+
+test('search renders and collapses context without changing normal expansion', async () => {
+    const descendant = { ...file('Descendant'), key: 'group:test/Grandparent/Parent/Match/Descendant' };
+    const match = { ...file('Match', [descendant]), key: 'group:test/Grandparent/Parent/Match' };
+    const sibling = { ...file('Sibling'), key: 'group:test/Grandparent/Parent/Sibling' };
+    const parent = { ...file('Parent', [match, sibling]), key: 'group:test/Grandparent/Parent' };
+    const grandparent = { ...file('Grandparent', [parent]), key: 'group:test/Grandparent' };
+    const group = {
+        kind: 'group',
+        key: 'group:test',
+        group: { id: 'test', label: 'Test' },
+        children: [grandparent],
+        icon: null,
+    };
+    const store = new TreeStore();
+    store.roots = [group];
+    store.expanded.add(group.key);
+    store.searchResults = buildSearchTree([group], new Set([match.file.path]));
+    const actions = {
+        onOpen: () => {},
+        onContextMenu: () => {},
+        prepareDrag: (notes) => notes,
+        canDrop: () => true,
+        tryDrop: async () => true,
+    };
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () =>
+        root.render(React.createElement(Tree, { store, groupId: 'test', actions })),
+    );
+    const row = (key) => container.querySelector(`[data-key="${key}"]`);
+    for (const node of [grandparent, parent, match, descendant])
+        assert.ok(row(node.key), `${node.file.basename} should be visible`);
+    assert.equal(row(sibling.key), null);
+    assert.ok(row(parent.key).querySelector('.is-search-context'));
+    assert.equal(row(match.key).querySelector('.is-search-context'), null);
+    assert.ok(row(descendant.key).querySelector('.is-search-context'));
+    assert.equal(row(match.key).getAttribute('aria-level'), '4');
+
+    await act(async () => {
+        store.selectNote(parent.key, { file: parent.file, parent: grandparent.file, groupId: 'test' });
+        store.selectRange(descendant.key, 'test');
+    });
+    assert.deepEqual(store.selectedNotes.map(({ key }) => key), [
+        parent.key, match.key, descendant.key,
+    ]);
+    await act(async () =>
+        row(parent.key).querySelector('.note-tree-chevron').parentElement.dispatchEvent(
+            new window.MouseEvent('click', { bubbles: true }),
+        ),
+    );
+    assert.ok(store.searchCollapsed.has(parent.key));
+    assert.equal(row(match.key), null);
+    assert.deepEqual([...store.expanded], [group.key]);
+    const revision = store.revealRevision;
+    await act(async () => store.revealNext(match.file.path));
+    assert.equal(store.revealRevision, revision);
+    await act(async () => store.reveal(match.file.path));
+    assert.ok(row(match.key));
+    assert.deepEqual([...store.expanded], [group.key]);
+    await act(async () =>
+        row(parent.key).querySelector('.note-tree-chevron').parentElement.dispatchEvent(
+            new window.MouseEvent('click', { bubbles: true }),
+        ),
+    );
+    await act(async () => { store.searchResults = null; });
+    assert.equal(row(grandparent.key) !== null, true);
+    assert.equal(row(parent.key), null);
+    await act(async () => root.unmount());
+    container.remove();
+});
+
+test('auto-reveal prefers an occurrence included in search context', () => {
+    const shared = { path: 'Shared.md', basename: 'Shared' };
+    const hidden = { ...file('Shared'), key: 'group:test/Other/Shared', file: shared };
+    const visible = { ...file('Shared'), key: 'group:test/Match/Shared', file: shared };
+    const other = { ...file('Other', [hidden]), key: 'group:test/Other' };
+    const match = { ...file('Match', [visible]), key: 'group:test/Match' };
+    const group = {
+        kind: 'group',
+        key: 'group:test',
+        group: { id: 'test', label: 'Test' },
+        children: [other, match],
+        icon: null,
+    };
+    const store = new TreeStore();
+    store.roots = [group];
+    store.selectNote(hidden.key, { file: shared, parent: other.file, groupId: 'test' });
+    store.searchResults = buildSearchTree([group], new Set([match.file.path]));
+    store.reveal(shared.path);
+    assert.equal(store.selectedKey, visible.key);
+});
 
 test('dragging a duplicated note anchors shift selection at its destination', async () => {
     const note = { path: 'Note.md', basename: 'Note' };
@@ -1257,11 +1384,12 @@ test('virtualizes expanded rows and search results while revealing offscreen not
     assert.ok(container.querySelectorAll('.note-tree-item').length < 40);
 
     await act(async () => {
-        store.searchResults = new Map([
-            ['test', children.map((node) => ({ node, parent: parent.file }))],
-        ]);
+        store.searchResults = buildSearchTree(
+            [group],
+            new Set(children.map((node) => node.file.path)),
+        );
     });
-    assert.equal(row(parent.key), null);
+    assert.ok(row(parent.key));
     assert.ok(row(children.at(-1).key));
     assert.ok(container.querySelectorAll('.note-tree-item').length < 40);
     await act(async () => root.unmount());

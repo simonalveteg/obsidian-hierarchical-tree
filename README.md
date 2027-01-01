@@ -33,6 +33,17 @@ up: "[[Parent note]]"
 
 You can change the parent property in the plugin settings.
 
+## Search
+
+Use `path:`, `file:`, `tag:`, `line:`, `section:`, or `[property]` to
+search specific parts of a note. Prefix a term or operator with `-` to
+exclude matches, for example `-tag:archived` or `-[status:done]`. Use quotes
+for values containing spaces, such as `-file:"meeting notes"`.
+Matches remain in their tree positions, with ancestors and descendants shown
+in muted text when they do not themselves match. Expand or collapse branches
+while searching without changing their normal expansion state. Excluded notes
+can still appear as muted relatives of another match.
+
 ## Note icons
 
 Per-note icons are read from and saved to the `icon` frontmatter property by default.

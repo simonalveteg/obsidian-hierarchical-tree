@@ -1,6 +1,7 @@
 import type { TFile } from 'obsidian';
 import type { NoteRef } from '../core/notes';
 import type { TreeNode } from '../core/tree';
+import type { SearchTreeRow } from '../core/searchTree';
 
 type TreeMatch = { node: TreeNode; ancestors: string[] };
 
@@ -41,15 +42,24 @@ class ObservableSet<T> extends Set<T> {
             this.changed();
         }
     }
+
+    replace(values: Iterable<T>): void {
+        const next = new Set(values);
+        if (
+            next.size === this.size &&
+            [...next].every((value) => this.has(value))
+        )
+            return;
+        super.clear();
+        for (const value of next) super.add(value);
+        this.changed();
+    }
 }
 
 export class TreeStore {
     autoReveal = true;
     roots: TreeNode[] = [];
-    searchResults: Map<
-        string,
-        { node: TreeNode; parent: TFile | null }[]
-    > | null = null;
+    searchResults: Map<string, SearchTreeRow[]> | null = null;
     selectedPath: string | null = null;
     selectedKey: string | null = null;
     selectedNotes: { key: string; note: NoteRef }[] = [];
@@ -65,6 +75,7 @@ export class TreeStore {
     } | null = null;
     focusedKey: string | null = null;
     expanded = new ObservableSet<string>(() => this.notify());
+    searchCollapsed = new ObservableSet<string>(() => this.notify());
     dragging: {
         notes: NoteRef[];
         primary: NoteRef;
@@ -158,7 +169,10 @@ export class TreeStore {
         );
         const destination = matches[0];
         if (!destination) return;
-        if (this.autoReveal) this.expanded.add(destination.key);
+        if (this.autoReveal) {
+            if (this.searchResults) this.searchCollapsed.delete(destination.key);
+            else this.expanded.add(destination.key);
+        }
         this.selectMovedNote(`${destination.key}/${file.path}`, {
             file,
             parent,
@@ -169,17 +183,12 @@ export class TreeStore {
 
     selectRange(targetKey: string, groupId: string): void {
         this.pendingMovedSelection = null;
-        const searchResults = this.searchResults?.get(groupId);
-        if (searchResults) {
-            const visibleNotes = searchResults.flatMap(({ node, parent }) =>
-                node.kind === 'file'
-                    ? [
-                          {
-                              key: node.key,
-                              note: { file: node.file, parent, groupId },
-                          },
-                      ]
-                    : [],
+        if (this.searchResults) {
+            const visibleNotes = this.visibleSearchRows(groupId).map(
+                ({ node, parent }) => ({
+                    key: node.key,
+                    note: { file: node.file, parent, groupId },
+                }),
             );
             this.selectVisibleRange(targetKey, groupId, visibleNotes);
             return;
@@ -208,6 +217,46 @@ export class TreeStore {
         visit(root, null);
 
         this.selectVisibleRange(targetKey, groupId, visibleNotes);
+    }
+
+    private visibleSearchRows(groupId: string): SearchTreeRow[] {
+        const root = this.roots.find(
+            (node) => node.kind === 'group' && node.group.id === groupId,
+        );
+        if (!root) return [];
+        const rows = new Map(
+            (this.searchResults?.get(groupId) ?? []).map((row) => [
+                row.node.key,
+                row,
+            ]),
+        );
+        const visible: SearchTreeRow[] = [];
+        const visit = (node: TreeNode) => {
+            if (node.kind === 'file') {
+                const row = rows.get(node.key);
+                if (!row) return;
+                visible.push(row);
+            }
+            if (!this.searchCollapsed.has(node.key))
+                for (const child of node.children) visit(child);
+        };
+        visit(root);
+        return visible;
+    }
+
+    searchExpandableKeys(): string[] {
+        const keys: string[] = [];
+        for (const root of this.roots) {
+            if (root.kind !== 'group') continue;
+            const rows = this.searchResults?.get(root.group.id) ?? [];
+            if (!rows.length) continue;
+            keys.push(root.key);
+            const included = new Set(rows.map(({ node }) => node.key));
+            for (const { node } of rows)
+                if (node.children.some((child) => included.has(child.key)))
+                    keys.push(node.key);
+        }
+        return keys;
     }
 
     private selectVisibleRange(
@@ -250,7 +299,7 @@ export class TreeStore {
         const matches = this.searchResults
             ? this.roots.flatMap((root) =>
                   root.kind === 'group'
-                      ? (this.searchResults?.get(root.group.id) ?? [])
+                      ? this.visibleSearchRows(root.group.id)
                             .filter(
                                 ({ node }) =>
                                     node.kind === 'file' &&
@@ -315,6 +364,17 @@ export class TreeStore {
         const matches = this.roots.flatMap((root) =>
             findMatches(root, path, []),
         );
+        const searchKeys = this.searchResults
+            ? new Set(
+                  [...this.searchResults.values()].flatMap((rows) =>
+                      rows.map(({ node }) => node.key),
+                  ),
+              )
+            : null;
+        const searchMatches = searchKeys
+            ? matches.filter(({ node }) => searchKeys.has(node.key))
+            : [];
+        const selectableMatches = searchMatches.length ? searchMatches : matches;
         const pending = this.pendingMovedSelection;
         const pendingMatch =
             pending && matches.find((match) => match.node.key === pending.key);
@@ -331,17 +391,19 @@ export class TreeStore {
             this.pendingMovedSelection = null;
             this.focusedKey = pendingMatch.node.key;
         }
-        const previousMatch = matches.find(
+        const previousMatch = selectableMatches.find(
             (match) => match.node.key === previousKey,
         );
-        const focusedMatch = matches.find(
+        const focusedMatch = selectableMatches.find(
             (match) =>
                 match.node.key === this.focusedKey &&
                 match.node.kind === 'file' &&
                 match.node.file.path === path,
         );
         const focusedMatches = focusedRoot
-            ? findMatches(focusedRoot, path, [])
+            ? selectableMatches.filter(({ node }) =>
+                  node.key.startsWith(`${focusedRoot.key}/`),
+              )
             : [];
         const match =
             matches.find((candidate) => candidate.node.key === preferredKey) ||
@@ -349,7 +411,7 @@ export class TreeStore {
             previousMatch ||
             focusedMatch ||
             focusedMatches[0] ||
-            matches[0];
+            selectableMatches[0];
         if (match) {
             this.selectedKey = match.node.key;
             const root = this.roots.find(
@@ -363,7 +425,13 @@ export class TreeStore {
         }
         if (follow)
             for (const found of matches) {
-                for (const key of found.ancestors) this.expanded.add(key);
+                if (searchKeys) {
+                    if (searchKeys.has(found.node.key))
+                        for (const key of found.ancestors)
+                            this.searchCollapsed.delete(key);
+                } else {
+                    for (const key of found.ancestors) this.expanded.add(key);
+                }
             }
         const containsFocus = (node: TreeNode): boolean =>
             node.key === this.focusedKey || node.children.some(containsFocus);
