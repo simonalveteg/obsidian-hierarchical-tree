@@ -276,3 +276,108 @@ test('rolls back the active parent snapshot when the frontmatter write fails', a
     }
     assert.equal(parentPaths, originalPaths);
 });
+
+test('moves different notes concurrently and writes each only after its move', async () => {
+    const target = { path: 'Target/parent.md', parent: { path: 'Target' } };
+    const notes = ['a', 'b'].map((name) => ({
+        file: { path: `Notes/${name}.md`, name: `${name}.md`, parent: { path: 'Notes' } },
+        parent: null,
+        groupId: 'test',
+    }));
+    const renames = [];
+    const writes = [];
+    const app = {
+        metadataCache: { fileToLinktext: (file) => file.path },
+        fileManager: {
+            renameFile: (file, path) => new Promise((resolve) => {
+                renames.push({
+                    path,
+                    finish: () => {
+                        file.path = path;
+                        file.parent = target.parent;
+                        resolve();
+                    },
+                });
+            }),
+            processFrontMatter: async (file) => { writes.push(file.path); },
+        },
+    };
+
+    const result = tryDrop(app, notes, target, false, 'up', true);
+    assert.deepEqual(renames.map(({ path }) => path), ['Target/a.md', 'Target/b.md']);
+    assert.deepEqual(writes, []);
+    renames[1].finish();
+    await new Promise(setImmediate);
+    assert.deepEqual(writes, ['Target/b.md']);
+    renames[0].finish();
+    assert.equal(await result, true);
+    assert.deepEqual(writes, ['Target/b.md', 'Target/a.md']);
+});
+
+test('serializes multiple selected occurrences of the same note', async () => {
+    const first = { path: 'first.md' };
+    const second = { path: 'second.md' };
+    const target = { path: 'target.md' };
+    const file = { path: 'note.md' };
+    const notes = [first, second].map((parent) => ({ file, parent, groupId: 'test' }));
+    const frontmatter = { up: ['[[first.md]]', '[[second.md]]'] };
+    const files = new Map([first, second, target].map((item) => [item.path, item]));
+    const writes = [];
+    const app = {
+        metadataCache: {
+            fileToLinktext: (item) => item.path,
+            getFirstLinkpathDest: (path) => files.get(path) ?? null,
+        },
+        fileManager: {
+            processFrontMatter: (_file, callback) => new Promise((resolve) => {
+                writes.push(() => {
+                    callback(frontmatter);
+                    resolve();
+                });
+            }),
+        },
+    };
+
+    const result = tryDrop(app, notes, target, false);
+    assert.equal(writes.length, 1);
+    writes[0]();
+    await new Promise(setImmediate);
+    assert.equal(writes.length, 2);
+    writes[1]();
+    assert.equal(await result, true);
+    assert.deepEqual(frontmatter.up, ['[[target.md]]']);
+});
+
+test('waits for other notes to finish when a concurrent update fails', async () => {
+    const target = { path: 'target.md' };
+    const notes = ['a.md', 'b.md'].map((path) => ({
+        file: { path },
+        parent: null,
+        groupId: 'test',
+    }));
+    let finishSecond;
+    let completed = false;
+    const app = {
+        metadataCache: { fileToLinktext: (file) => file.path },
+        fileManager: {
+            processFrontMatter: (file) => file.path === 'a.md'
+                ? Promise.reject(new Error('write failed'))
+                : new Promise((resolve) => { finishSecond = resolve; }),
+        },
+    };
+    const originalConsoleError = console.error;
+    console.error = () => {};
+    try {
+        const result = tryDrop(app, notes, target, false).then((success) => {
+            completed = true;
+            return success;
+        });
+        await new Promise(setImmediate);
+        assert.equal(completed, false);
+        assert.equal(typeof finishSecond, 'function');
+        finishSecond();
+        assert.equal(await result, false);
+    } finally {
+        console.error = originalConsoleError;
+    }
+});

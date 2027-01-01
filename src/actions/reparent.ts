@@ -128,7 +128,7 @@ export function topLevelNotes(
         : uniqueCandidates.slice(0, 1);
 }
 
-export async function tryDrop(
+async function processGroup(
     app: App,
     candidates: NoteRef[],
     target: TFile,
@@ -202,10 +202,42 @@ export async function tryDrop(
             rollbackParentChange = undefined;
         } catch (error) {
             rollbackParentChange?.();
-            console.error('tryDrop failed', error);
-            new Notice('Could not update parents');
+            console.error('tryDrop failed', note.path, error);
             return false;
         }
+    }
+    return true;
+}
+
+export async function tryDrop(
+    app: App,
+    candidates: NoteRef[],
+    target: TFile,
+    add: boolean,
+    parentKey = 'up',
+    moveToTargetFolder: boolean | ReadonlySet<string> = false,
+    prepareParentChange?: (note: TFile, parent: TFile) => () => void,
+): Promise<boolean> {
+    const candidatesByPath = new Map<string, NoteRef[]>();
+    for (const candidate of candidates) {
+        const group = candidatesByPath.get(candidate.file.path);
+        if (group) group.push(candidate);
+        else candidatesByPath.set(candidate.file.path, [candidate]);
+    }
+
+    const results = await Promise.all(
+        [...candidatesByPath.values()].map((group) =>
+            processGroup(
+                app, group, target, add, parentKey, moveToTargetFolder,
+                prepareParentChange,
+            ),
+        ),
+    );
+    if (results.some((success) => !success)) {
+        new Notice(
+            'Could not update parents for some notes; other notes may have been updated',
+        );
+        return false;
     }
     return true;
 }
