@@ -49,12 +49,38 @@ new Function('require', 'module', 'exports', transformed.code)(
 );
 const { createTreeToolbar } = compiled.exports;
 
+const viewCode = esbuild.transformSync(
+    require('node:fs').readFileSync('src/ui/view.ts', 'utf8'),
+    { loader: 'ts', format: 'cjs' },
+).code;
+const viewModule = { exports: {} };
+const saveNotices = [];
+new Function('require', 'module', 'exports', viewCode)(
+    (name) => ({
+        obsidian: {
+            ItemView: class {
+                constructor(leaf) { this.app = leaf.app; }
+            },
+            Notice: class {
+                constructor(message) { saveNotices.push(message); }
+            },
+            debounce: (callback) => callback,
+        },
+        './store': { TreeStore: class { autoReveal = true; } },
+        '../core/groups': { createGroups: () => ({}) },
+    })[name] ?? {},
+    viewModule,
+    viewModule.exports,
+);
+const { NoteTreeView } = viewModule.exports;
+
 test('toolbar search icons and reveal controls work', () => {
     let activeFile = null;
     const listeners = new Map();
     const revealed = [];
     let cycleResets = 0;
     const searchChanges = [];
+    const autoRevealChanges = [];
     const store = {
         autoReveal: false,
         expanded: new Set(),
@@ -79,6 +105,7 @@ test('toolbar search icons and reveal controls work', () => {
         store,
         {},
         (query, open) => searchChanges.push({ query, open }),
+        (enabled) => autoRevealChanges.push(enabled),
     );
     const revealButton = container.querySelector(
         '[aria-label="Reveal current note"]',
@@ -109,6 +136,13 @@ test('toolbar search icons and reveal controls work', () => {
     assert.deepEqual(revealed, ['Notes/current.md', 'Notes/current.md']);
     assert.equal(store.autoReveal, false);
     assert.equal(cycleResets, 1);
+    const autoRevealButton = container.querySelector(
+        '[aria-label="Auto-reveal current note"]',
+    );
+    autoRevealButton.click();
+    autoRevealButton.click();
+    assert.deepEqual(autoRevealChanges, [true, false]);
+    assert.equal(store.autoReveal, false);
     for (const callback of listeners.values()) callback(activeFile);
     assert.equal(cycleResets, 1);
 
@@ -119,4 +153,63 @@ test('toolbar search icons and reveal controls work', () => {
 
     toolbar.destroy();
     assert.equal(listeners.size, 0);
+});
+
+test('auto-reveal changes are saved in order and restored in a new view', async () => {
+    const settings = { autoReveal: true };
+    let saved = { ...settings };
+    const writes = [];
+    let releaseFirst;
+    const firstWrite = new Promise((resolve) => { releaseFirst = resolve; });
+    const save = async () => {
+        const snapshot = { ...settings };
+        writes.push(snapshot.autoReveal);
+        if (writes.length === 1) await firstWrite;
+        saved = snapshot;
+    };
+    const view = new NoteTreeView({ app: {} }, settings, save, () => {}, {});
+    assert.equal(view.store.autoReveal, true);
+    view.setAutoReveal(false);
+    await new Promise(setImmediate);
+    view.setAutoReveal(true);
+    assert.deepEqual(writes, [false]);
+    releaseFirst();
+    await view.autoRevealSave;
+    assert.deepEqual(writes, [false, true]);
+    assert.equal(saved.autoReveal, true);
+
+    view.setAutoReveal(false);
+    await view.autoRevealSave;
+    const reopened = new NoteTreeView({ app: {} }, saved, save, () => {}, {});
+    assert.equal(reopened.store.autoReveal, false);
+});
+
+test('auto-reveal save failures are reported and do not block later saves', async () => {
+    const settings = { autoReveal: true };
+    let attempts = 0;
+    const view = new NoteTreeView(
+        { app: {} },
+        settings,
+        async () => {
+            attempts++;
+            if (attempts === 1) throw new Error('write failed');
+        },
+        () => {},
+        {},
+    );
+    const originalError = console.error;
+    const errors = [];
+    console.error = (...args) => errors.push(args);
+    saveNotices.length = 0;
+    try {
+        view.setAutoReveal(false);
+        await view.autoRevealSave;
+        assert.deepEqual(saveNotices, ['Could not save auto-reveal setting']);
+        assert.match(errors[0][1].message, /write failed/);
+        view.setAutoReveal(true);
+        await view.autoRevealSave;
+        assert.equal(attempts, 2);
+    } finally {
+        console.error = originalError;
+    }
 });

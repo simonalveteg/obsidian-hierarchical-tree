@@ -62,6 +62,7 @@ export class NoteTreeView extends ItemView {
     private searchStatus: HTMLElement | null = null;
     private mountedGroupIds: string[] = [];
     private remountTrees: (() => Promise<void>) | null = null;
+    private autoRevealSave: Promise<void> = Promise.resolve();
     private rebuild = debounce(
         () => {
             this.refreshTrees();
@@ -80,6 +81,7 @@ export class NoteTreeView extends ItemView {
     ) {
         super(leaf);
         this.groups = createGroups(this.app, this.settings, this.queries);
+        this.store.autoReveal = this.settings.autoReveal;
     }
 
     getViewType() {
@@ -156,6 +158,7 @@ export class NoteTreeView extends ItemView {
     };
 
     async onOpen() {
+        this.store.autoReveal = this.settings.autoReveal;
         this.contentEl.empty();
         this.register(this.queries.subscribe(() => {
             this.refreshTrees();
@@ -170,6 +173,7 @@ export class NoteTreeView extends ItemView {
             this.store,
             this.sortControls,
             (query, open) => this.handleSearchChange(query, open),
+            (enabled) => this.setAutoReveal(enabled),
         );
         this.toolbarDestroy = toolbar.destroy;
         this.searchStatus = this.contentEl.createDiv({
@@ -411,6 +415,16 @@ export class NoteTreeView extends ItemView {
         );
     }
 
+    private setAutoReveal(enabled: boolean): void {
+        this.settings.autoReveal = enabled;
+        this.autoRevealSave = this.autoRevealSave
+            .then(() => this.saveSettings())
+            .catch((error: unknown) => {
+                console.error('Could not save auto-reveal setting', error);
+                new Notice('Could not save auto-reveal setting');
+            });
+    }
+
     async onClose() {
         this.searchRequestId++;
         if (this.searchTimer !== null) window.clearTimeout(this.searchTimer);
@@ -603,7 +617,11 @@ export class NoteTreeView extends ItemView {
         );
         for (const path of this.searchCache.keys())
             if (!currentPaths.has(path)) this.searchCache.delete(path);
-        this.store.reveal(this.store.selectedPath ?? '');
+        this.store.reveal(
+            this.store.selectedPath ?? '',
+            undefined,
+            this.store.autoReveal,
+        );
     }
 
     private async setShortcuts(files: TFile[], add: boolean): Promise<void> {

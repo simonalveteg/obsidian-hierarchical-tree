@@ -86,6 +86,9 @@ export default class NoteHierarchy extends Plugin {
                   )]
                 : DEFAULT_SETTINGS.pinnedNotes,
             showShortcuts: saved?.showShortcuts !== false,
+            autoReveal: typeof saved?.autoReveal === 'boolean'
+                ? saved.autoReveal
+                : DEFAULT_SETTINGS.autoReveal,
             parentKey: typeof saved?.parentKey === 'string'
                 ? saved.parentKey.trim() || DEFAULT_SETTINGS.parentKey
                 : DEFAULT_SETTINGS.parentKey,

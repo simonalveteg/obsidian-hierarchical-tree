@@ -27,6 +27,7 @@ export interface NoteHierarchySettings {
     shortcuts: string[];
     pinnedNotes: string[];
     showShortcuts: boolean;
+    autoReveal: boolean;
     includedFolders: string[];
     includedTags: string[];
     excludedFolders: string[];
@@ -49,6 +50,7 @@ export const DEFAULT_SETTINGS: NoteHierarchySettings = {
     shortcuts: [],
     pinnedNotes: [],
     showShortcuts: true,
+    autoReveal: true,
     includedFolders: [],
     includedTags: [],
     excludedFolders: [],

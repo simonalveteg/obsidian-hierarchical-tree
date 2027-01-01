@@ -36,6 +36,7 @@ export function createTreeToolbar(
     store: TreeStore,
     sort: SortControls,
     onSearchChange: (query: string, open: boolean) => void,
+    onAutoRevealChange: (enabled: boolean) => void,
 ) {
     const toolbar = container.createDiv({
         cls: 'note-tree-toolbar',
@@ -67,6 +68,7 @@ export function createTreeToolbar(
         'gallery-vertical',
         () => {
             store.autoReveal = !store.autoReveal;
+            onAutoRevealChange(store.autoReveal);
             new Notice(
                 `Auto-reveal ${store.autoReveal ? 'enabled' : 'disabled'}`,
             );

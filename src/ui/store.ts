@@ -54,6 +54,7 @@ export class TreeStore {
     selectedKey: string | null = null;
     selectedNotes: { key: string; note: NoteRef }[] = [];
     revealRevision = 0;
+    scrollToSelection = true;
     private selectionAnchorKey: string | null = null;
     private selectionGroupId: string | null = null;
     private pendingMovedSelection: { key: string; path: string } | null = null;
@@ -108,8 +109,10 @@ export class TreeStore {
     }
 
     selectNote(key: string, note: NoteRef): void {
-        if (this.selectedPath !== note.file.path || this.selectedKey !== key)
+        if (this.selectedPath !== note.file.path || this.selectedKey !== key) {
+            this.scrollToSelection = true;
             this.resetRevealCycle();
+        }
         this.pendingMovedSelection = null;
         this.selectedPath = note.file.path;
         this.selectedKey = key;
@@ -120,6 +123,7 @@ export class TreeStore {
 
     selectMovedNote(key: string, note: NoteRef): void {
         this.selectNote(key, note);
+        this.scrollToSelection = this.autoReveal;
         this.pendingMovedSelection = { key, path: note.file.path };
     }
 
@@ -154,13 +158,13 @@ export class TreeStore {
         );
         const destination = matches[0];
         if (!destination) return;
-        this.expanded.add(destination.key);
+        if (this.autoReveal) this.expanded.add(destination.key);
         this.selectMovedNote(`${destination.key}/${file.path}`, {
             file,
             parent,
             groupId,
         });
-        this.reveal(file.path);
+        this.reveal(file.path, undefined, this.autoReveal);
     }
 
     selectRange(targetKey: string, groupId: string): void {
@@ -291,7 +295,8 @@ export class TreeStore {
         this.revealCycle = { path, key, searchResults: this.searchResults };
     }
 
-    reveal(path: string, preferredKey?: string): void {
+    reveal(path: string, preferredKey?: string, follow = true): void {
+        this.scrollToSelection = follow;
         this.revealRevision++;
         const previousKey =
             this.selectedPath === path ? this.selectedKey : null;
@@ -356,9 +361,10 @@ export class TreeStore {
             this.selectionGroupId =
                 root?.kind === 'group' ? root.group.id : null;
         }
-        for (const found of matches) {
-            for (const key of found.ancestors) this.expanded.add(key);
-        }
+        if (follow)
+            for (const found of matches) {
+                for (const key of found.ancestors) this.expanded.add(key);
+            }
         const containsFocus = (node: TreeNode): boolean =>
             node.key === this.focusedKey || node.children.some(containsFocus);
         if (!this.roots.some(containsFocus)) {

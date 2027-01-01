@@ -245,7 +245,8 @@ function GroupTree({
     useEffect(() => {
         const element = container.current;
         const viewport = element?.parentElement;
-        if (!store.selectedKey || !element || !viewport) return;
+        if (!store.scrollToSelection || !store.selectedKey || !element || !viewport)
+            return;
         const index = itemIndexes.get(store.selectedKey);
         if (index === undefined) return;
         const groupTop =
@@ -259,6 +260,7 @@ function GroupTree({
     }, [
         store.selectedKey,
         store.revealRevision,
+        store.scrollToSelection,
         root,
         store.searchResults,
         virtualizer,

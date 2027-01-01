@@ -28,6 +28,7 @@ const defaults = {
     iconProperty: 'icon',
     shortcuts: [],
     pinnedNotes: [],
+    autoReveal: true,
     includedFolders: [],
     includedTags: [],
     excludedFolders: [],
@@ -99,6 +100,24 @@ test('normalizes missing, blank, and custom property settings', async () => {
         await plugin.onload();
         assert.equal(plugin.settings.parentKey, parentKey);
         assert.equal(plugin.settings.iconProperty, iconProperty);
+    }
+});
+
+test('restores a saved auto-reveal preference and defaults invalid values to enabled', async () => {
+    const app = makeApp({
+        onLayoutReady() {},
+        getLeavesOfType: () => [{}],
+    });
+    for (const [saved, expected] of [
+        [{}, true],
+        [{ autoReveal: false }, false],
+        [{ autoReveal: true }, true],
+        [{ autoReveal: 'false' }, true],
+    ]) {
+        const plugin = new NoteHierarchy(app);
+        plugin.loadData = async () => ({ groupSchemaVersion: 3, ...saved });
+        await plugin.onload();
+        assert.equal(plugin.settings.autoReveal, expected);
     }
 });
 

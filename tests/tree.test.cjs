@@ -560,6 +560,153 @@ test('menu reparenting chooses the closest destination occurrence in the source 
     assert.equal(store.focusedKey, expected);
 });
 
+test('passive reparenting preserves collapsed groups and parents', async () => {
+    const note = { path: 'Note.md', basename: 'Note' };
+    const old = { ...file('Note'), key: 'group:test/Note.md', file: note };
+    const target = file('Target');
+    const moved = { ...old, key: `${target.key}/${note.path}` };
+    const duplicateParent = {
+        ...file('Other'),
+        key: 'group:other/Other.md',
+        children: [{
+            ...old,
+            key: 'group:other/Other.md/Note.md',
+        }],
+    };
+    const group = {
+        kind: 'group',
+        key: 'group:test',
+        group: { id: 'test', label: 'Test' },
+        children: [old, target],
+        icon: null,
+    };
+    const otherGroup = {
+        kind: 'group',
+        key: 'group:other',
+        group: { id: 'other', label: 'Other' },
+        children: [duplicateParent],
+        icon: null,
+    };
+    const store = new TreeStore();
+    store.roots = [group, otherGroup];
+    store.autoReveal = false;
+    store.expanded.add(group.key);
+    store.selectNote(old.key, { file: note, parent: null, groupId: 'test' });
+    const actions = {
+        onOpen: () => {},
+        onContextMenu: () => {},
+        prepareDrag: (notes) => notes,
+        canDrop: () => true,
+        tryDrop: async () => true,
+    };
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () => root.render(
+        [group, otherGroup].map(({ group }) =>
+            React.createElement(Tree, { key: group.id, store, groupId: group.id, actions }),
+        ),
+    ));
+    await act(async () => {
+        store.selectReparentedNote(note, target.file, 'test', old.key);
+    });
+    assert.deepEqual([...store.expanded], [group.key]);
+    await act(async () => {
+        store.roots = [
+            { ...group, children: [{ ...target, children: [moved] }] },
+            otherGroup,
+        ];
+        store.reveal(note.path, undefined, store.autoReveal);
+    });
+    assert.equal(store.selectedKey, moved.key);
+    assert.deepEqual([...store.expanded], [group.key]);
+    assert.equal(container.querySelector(`[data-key="${moved.key}"]`), null);
+
+    await act(async () => {
+        store.expanded.clear();
+        store.roots = [...store.roots];
+        store.reveal(note.path, undefined, store.autoReveal);
+    });
+    assert.deepEqual([...store.expanded], []);
+
+    await act(async () => store.revealNext(note.path));
+    assert.ok(store.expanded.has(target.key));
+    assert.ok(store.expanded.has(otherGroup.key));
+    assert.ok(store.expanded.has(duplicateParent.key));
+    assert.ok(container.querySelector(`[data-key="${moved.key}"]`));
+    await act(async () => root.unmount());
+    container.remove();
+});
+
+test('reparenting preserves the viewport when auto-reveal is disabled', async () => {
+    const note = { path: 'Note.md', basename: 'Note' };
+    const old = { ...file('Note'), key: 'group:test/Note.md', file: note };
+    const fillers = Array.from({ length: 60 }, (_, index) => file(`Filler-${index}`));
+    const target = file('Target');
+    const moved = { ...old, key: `${target.key}/${note.path}` };
+    const group = {
+        kind: 'group',
+        key: 'group:test',
+        group: { id: 'test', label: 'Test' },
+        children: [old, ...fillers, target],
+        icon: null,
+    };
+    const store = new TreeStore();
+    store.roots = [group];
+    store.expanded.add(group.key);
+    store.autoReveal = false;
+    const actions = {
+        onOpen: () => {},
+        onContextMenu: () => {},
+        prepareDrag: (notes) => notes,
+        canDrop: () => true,
+        tryDrop: async () => true,
+    };
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () =>
+        root.render(React.createElement(Tree, { store, groupId: 'test', actions })),
+    );
+    await act(async () =>
+        store.selectNote(old.key, { file: note, parent: null, groupId: 'test' }),
+    );
+    await act(async () => container.scrollTo({ top: 100 }));
+    await act(async () => {
+        store.selectReparentedNote(note, target.file, 'test', old.key);
+    });
+    assert.equal(container.scrollTop, 100);
+    await act(async () => {
+        store.roots = [{
+            ...group,
+            children: [...fillers, { ...target, children: [moved] }],
+        }];
+        store.reveal(note.path, undefined, store.autoReveal);
+    });
+    assert.equal(store.selectedKey, moved.key);
+    assert.equal(container.scrollTop, 100);
+
+    await act(async () => store.revealNext(note.path));
+    assert.equal(container.scrollTop, 62 * 28 + 14 - 200);
+
+    await act(async () => {
+        container.scrollTo({ top: 100 });
+        store.selectMovedNote(moved.key, {
+            file: note, parent: target.file, groupId: 'test',
+        });
+        store.reveal(note.path, undefined, store.autoReveal);
+    });
+    assert.equal(container.scrollTop, 100);
+
+    await act(async () => {
+        store.autoReveal = true;
+        store.reveal(note.path, undefined, store.autoReveal);
+    });
+    assert.equal(container.scrollTop, 62 * 28 + 14 - 200);
+    await act(async () => root.unmount());
+    container.remove();
+});
+
 test('a failed reparent leaves the selected occurrence unchanged', async () => {
     const source = file('Source');
     const target = file('Target');
