@@ -2,6 +2,7 @@ import {
     Component,
     FuzzySuggestModal,
     getAllTags,
+    Modal,
     Notice,
     Plugin,
     PluginSettingTab,
@@ -12,6 +13,7 @@ import {
 } from 'obsidian';
 import type {
     CustomGroupSettings,
+    IconRule,
     NoteHierarchySettings,
 } from '../settings';
 import { DEFAULT_SETTINGS } from '../settings';
@@ -58,9 +60,32 @@ class ValuePickerModal extends FuzzySuggestModal<string> {
     }
 }
 
+class ItemSettingsModal extends Modal {
+    private cleanup?: () => void;
+
+    constructor(
+        app: App,
+        private readonly heading: string,
+        private readonly render: (container: HTMLElement, close: () => void) => () => void,
+        private readonly onFinished: () => void,
+    ) {
+        super(app);
+    }
+
+    onOpen(): void {
+        this.setTitle(this.heading);
+        this.cleanup = this.render(this.contentEl, () => this.close());
+    }
+
+    onClose(): void {
+        this.cleanup?.();
+        this.contentEl.empty();
+        this.onFinished();
+    }
+}
+
 export class NoteHierarchySettingTab extends PluginSettingTab {
     private customGroupsContainer: HTMLElement | null = null;
-    private readonly collapsedGroups = new Set<string>();
     private saveQueue: Promise<void> = Promise.resolve();
     private filterInputTimer: number | undefined;
     private readonly pendingFilterChanges = new Set<() => void>();
@@ -132,7 +157,8 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                 () => target.classList.remove('note-hierarchy-settings-highlight'),
                 1600,
             );
-            (group?.querySelector('.note-hierarchy-group-name') as HTMLInputElement | null)?.focus();
+            const settings = this.plugin.settings.customGroups.find((item) => item.id === groupId);
+            if (settings) this.openItemEditor(settings, 'group');
         }, 100);
     }
 
@@ -300,7 +326,6 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
     }
 
     private renderIconRules(container: HTMLElement): void {
-        this.clearBaseEditors('icon:');
         const rules = this.plugin.settings.iconRules;
         const toolbar = container.createDiv({ cls: 'note-hierarchy-custom-groups-toolbar' });
         const heading = toolbar.createDiv({
@@ -314,82 +339,24 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
         toolbar
             .createEl('button', { cls: 'mod-cta', text: 'Add rule', attr: { type: 'button' } })
             .addEventListener('click', () => {
-                rules.push({
+                const rule: IconRule = {
                     id: `icon-rule-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
                     icon: null,
                     enabled: true,
                     base: EMPTY_BASE,
+                };
+                rules.push(rule);
+                void this.saveAndRefresh().then((saved) => {
+                    if (!saved) return;
+                    this.updateDefinitions();
+                    this.openItemEditor(rule, 'icon');
                 });
-                void this.saveAndUpdateDefinitions();
             });
 
         const list = container.createDiv({ cls: 'note-hierarchy-custom-groups-list' });
         if (rules.length === 0)
             list.createDiv({ cls: 'note-hierarchy-filter-empty', text: 'No icon rules yet.' });
-        rules.forEach((rule, index) => {
-            const row = list.createDiv({ cls: 'note-hierarchy-custom-group-row' });
-            const mover = row.createDiv({ cls: 'note-hierarchy-group-mover' });
-            for (const [direction, icon, label] of [
-                [-1, 'arrow-up', 'Move rule up'],
-                [1, 'arrow-down', 'Move rule down'],
-            ] as const) {
-                const button = mover.createEl('button', {
-                    cls: 'clickable-icon note-hierarchy-group-move',
-                    attr: { type: 'button', 'aria-label': label },
-                });
-                setIcon(button, icon);
-                const target = index + direction;
-                button.disabled = target < 0 || target >= rules.length;
-                button.addEventListener('click', () => {
-                    const [moved] = rules.splice(index, 1);
-                    if (moved) rules.splice(target, 0, moved);
-                    void this.saveAndUpdateDefinitions();
-                });
-            }
-
-            const card = row.createDiv({ cls: 'note-hierarchy-custom-group' });
-            const header = card.createDiv({ cls: 'note-hierarchy-group-header is-icon-rule' });
-            const enabled = header.createEl('input', {
-                type: 'checkbox',
-                cls: 'note-hierarchy-group-checkbox',
-                attr: { 'aria-label': 'Enable icon rule' },
-            });
-            enabled.checked = rule.enabled;
-            enabled.addEventListener('change', () => {
-                rule.enabled = enabled.checked;
-                void this.saveAndRefresh();
-            });
-
-            const iconButton = header.createEl('button', {
-                cls: 'clickable-icon note-hierarchy-group-icon-button',
-                attr: { type: 'button', 'aria-label': 'Choose rule icon' },
-            });
-            setIcon(iconButton, rule.icon ?? 'plus');
-            iconButton.addEventListener('click', () =>
-                IconModal.choose(this.app, rule.icon, (icon) => {
-                    rule.icon = icon;
-                    setIcon(iconButton, icon ?? 'plus');
-                    void this.saveAndRefresh();
-                }),
-            );
-
-            const deleteButton = header.createEl('button', {
-                cls: 'clickable-icon note-hierarchy-group-delete',
-                attr: { type: 'button', 'aria-label': 'Delete icon rule' },
-            });
-            setIcon(deleteButton, 'trash');
-            deleteButton.addEventListener('click', () => {
-                this.plugin.settings.iconRules = rules.filter((r) => r.id !== rule.id);
-                void this.saveAndUpdateDefinitions();
-            });
-
-            const body = card.createDiv({ cls: 'note-hierarchy-group-body' });
-            this.renderBaseEditor(
-                body.createDiv({ cls: 'note-hierarchy-group-filter' }),
-                rule,
-                `icon:${rule.id}`,
-            );
-        });
+        rules.forEach((rule) => this.renderItemRow(list, rule, rules, 'icon'));
     }
 
     private updateDefinitions(): void {
@@ -398,7 +365,6 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
     }
 
     private renderGroups(container: HTMLElement): void {
-        this.clearBaseEditors('group:');
         this.customGroupsContainer = container;
         const toolbar = container.createDiv({ cls: 'note-hierarchy-custom-groups-toolbar' });
         const heading = toolbar.createDiv({
@@ -426,125 +392,192 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             });
             return;
         }
-        this.plugin.settings.customGroups.forEach((group, index) =>
-            this.renderCustomGroup(list, group, index),
+        this.plugin.settings.customGroups.forEach((group) =>
+            this.renderItemRow(list, group, this.plugin.settings.customGroups, 'group'),
         );
     }
 
-    private renderCustomGroup(
+    private renderItemRow<T extends CustomGroupSettings | IconRule>(
         container: HTMLElement,
-        group: CustomGroupSettings,
-        index: number,
+        item: T,
+        items: T[],
+        kind: 'group' | 'icon',
     ): void {
         const row = container.createDiv({ cls: 'note-hierarchy-custom-group-row' });
+        row.dataset.itemId = item.id;
+        const handle = row.createEl('button', {
+            cls: 'clickable-icon note-hierarchy-group-move',
+            attr: { type: 'button' },
+        });
+        setIcon(handle, 'grip-vertical');
+        handle.createSpan({
+            cls: 'note-hierarchy-visually-hidden',
+            text: `Reorder ${kind === 'group' ? 'group' : 'icon rule'}. Use up and down arrow keys.`,
+        });
+        const move = (target: number, updateRow = true) => {
+            const index = items.indexOf(item);
+            if (index < 0 || target < 0 || target >= items.length || index === target) return;
+            items.splice(index, 1);
+            items.splice(target, 0, item);
+            if (updateRow) {
+                const targetRow = container.children[target];
+                if (targetRow) {
+                    if (target > index) targetRow.after(row);
+                    else targetRow.before(row);
+                }
+            }
+            void this.saveAndRefresh();
+        };
+        handle.addEventListener('keydown', (event) => {
+            if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+            event.preventDefault();
+            move(items.indexOf(item) + (event.key === 'ArrowUp' ? -1 : 1));
+            handle.focus();
+        });
+        let drag: {
+            pointerId: number;
+            originalIndex: number;
+            grabOffset: number;
+            height: number;
+            translation: number;
+        } | undefined;
+        const preview = (target: number) => {
+            let current = Array.from(container.children).indexOf(row);
+            while (current < target && row.nextElementSibling) {
+                container.insertBefore(row.nextElementSibling, row);
+                current++;
+            }
+            while (current > target && row.previousElementSibling) {
+                row.after(row.previousElementSibling);
+                current--;
+            }
+        };
+        const cancelDrag = () => {
+            if (!drag) return;
+            preview(drag.originalIndex);
+            drag = undefined;
+            row.style.removeProperty('transform');
+            row.classList.remove('is-dragging');
+        };
+        handle.addEventListener('pointerdown', (event) => {
+            if (event.button !== 0 || drag) return;
+            event.preventDefault();
+            const bounds = row.getBoundingClientRect();
+            drag = {
+                pointerId: event.pointerId,
+                originalIndex: items.indexOf(item),
+                grabOffset: event.clientY - bounds.top,
+                height: bounds.height,
+                translation: 0,
+            };
+            handle.setPointerCapture(event.pointerId);
+            row.classList.add('is-dragging');
+        });
+        handle.addEventListener('pointermove', (event) => {
+            if (event.pointerId !== drag?.pointerId) return;
+            const top = event.clientY - drag.grabOffset;
+            const center = top + drag.height / 2;
+            const siblings = Array.from(container.children).filter((child) => child !== row);
+            const target = siblings.filter((child) => {
+                const bounds = child.getBoundingClientRect();
+                return center > bounds.top + bounds.height / 2;
+            }).length;
+            preview(target);
+            // Moving siblings changes the row's layout position, so compensate for it.
+            const layoutTop = row.getBoundingClientRect().top - drag.translation;
+            drag.translation = top - layoutTop;
+            row.style.transform = `translateY(${drag.translation}px)`;
+        });
+        handle.addEventListener('pointerup', (event) => {
+            if (event.pointerId !== drag?.pointerId) return;
+            drag = undefined;
+            row.style.removeProperty('transform');
+            row.classList.remove('is-dragging');
+            move(Array.from(container.children).indexOf(row), false);
+        });
+        handle.addEventListener('pointercancel', cancelDrag);
+        handle.addEventListener('lostpointercapture', cancelDrag);
+
         const card = row.createDiv({ cls: 'note-hierarchy-custom-group' });
-        card.dataset.groupId = group.id;
+        if (kind === 'group') card.dataset.groupId = item.id;
         const header = card.createDiv({ cls: 'note-hierarchy-group-header' });
-
-        const groups = this.plugin.settings.customGroups;
-        const mover = row.createDiv({ cls: 'note-hierarchy-group-mover' });
-        row.prepend(mover);
-        for (const [direction, icon, label] of [
-            [-1, 'arrow-up', 'Move group up'],
-            [1, 'arrow-down', 'Move group down'],
-        ] as const) {
-            const button = mover.createEl('button', {
-                cls: 'clickable-icon note-hierarchy-group-move',
-                attr: { type: 'button', 'aria-label': label },
-            });
-            setIcon(button, icon);
-            const target = index + direction;
-            button.disabled = target < 0 || target >= groups.length;
-            button.addEventListener('click', () => {
-                const [moved] = groups.splice(index, 1);
-                if (moved) groups.splice(target, 0, moved);
-                void this.saveAndUpdateDefinitions();
-            });
-        }
-
         const enabled = header.createEl('input', {
             type: 'checkbox',
             cls: 'note-hierarchy-group-checkbox',
             attr: {
-                'aria-label': `Enable ${group.label || 'custom group'}`,
+                'aria-label': kind === 'group' && 'label' in item ? `Enable ${item.label || 'custom group'}` : 'Enable icon rule',
             },
         });
-        enabled.checked = group.enabled;
+        enabled.checked = item.enabled;
         enabled.addEventListener('change', () => {
-            group.enabled = enabled.checked;
+            item.enabled = enabled.checked;
             void this.saveAndRefresh();
         });
 
-        const iconButton = header.createEl('button', {
-            cls: 'clickable-icon note-hierarchy-group-icon-button',
-            attr: {
-                type: 'button',
-                'aria-label': 'Choose group icon',
-            },
+        const icon = header.createSpan({
+            cls: 'note-hierarchy-group-icon',
+            attr: { 'aria-label': item.icon ? `Icon: ${item.icon}` : 'No icon' },
         });
-        setIcon(iconButton, group.icon ?? 'plus');
-        iconButton.addEventListener('click', () =>
-            IconModal.choose(this.app, group.icon, (icon) => {
-                group.icon = icon;
+        setIcon(icon, item.icon ?? 'plus');
+        header.createSpan({
+            cls: 'note-hierarchy-group-name',
+            text: kind === 'group' && 'label' in item ? item.label || 'Untitled' : '',
+        });
+        const edit = header.createEl('button', {
+            cls: 'clickable-icon note-hierarchy-group-edit',
+            attr: { type: 'button', 'aria-label': kind === 'group' ? 'Edit group' : 'Edit icon rule' },
+        });
+        setIcon(edit, 'pencil');
+        edit.addEventListener('click', () => this.openItemEditor(item, kind));
+    }
+
+    private openItemEditor(item: CustomGroupSettings | IconRule, kind: 'group' | 'icon'): void {
+        new ItemSettingsModal(this.app, kind === 'group' ? 'Edit group' : 'Edit icon rule', (body, close) => {
+            const identity = body.createDiv({ cls: 'note-hierarchy-item-identity' });
+            const iconButton = identity.createEl('button', {
+                cls: 'note-hierarchy-group-icon-button',
+                attr: { type: 'button', 'aria-label': kind === 'group' ? 'Choose group icon' : 'Choose rule icon' },
+            });
+            setIcon(iconButton, item.icon ?? 'plus');
+            iconButton.addEventListener('click', () => IconModal.choose(this.app, item.icon, (icon) => {
+                item.icon = icon;
                 setIcon(iconButton, icon ?? 'plus');
                 void this.saveAndRefresh();
-            }),
-        );
-
-        const nameInput = header.createEl('input', {
-            type: 'text',
-            cls: 'note-hierarchy-group-name',
-            value: group.label,
-            attr: { placeholder: 'Group name', 'aria-label': 'Group name' },
-        });
-        nameInput.addEventListener('input', () => {
-            group.label = nameInput.value;
-            void this.saveAndRefresh();
-        });
-
-        const deleteButton = header.createEl('button', {
-            cls: 'clickable-icon note-hierarchy-group-delete',
-            attr: {
-                type: 'button',
-                'aria-label': `Delete ${group.label || 'custom group'}`,
-            },
-        });
-        setIcon(deleteButton, 'trash');
-        deleteButton.addEventListener('click', () => {
-            this.plugin.settings.customGroups = this.plugin.settings.customGroups.filter(
-                (candidate) => candidate.id !== group.id,
+            }));
+            const group = kind === 'group' && 'label' in item ? item : undefined;
+            if (group) {
+                const nameInput = identity.createEl('input', {
+                    type: 'text',
+                    cls: 'note-hierarchy-group-name-input',
+                    attr: { placeholder: 'Group name', 'aria-label': 'Group name' },
+                });
+                nameInput.value = group.label;
+                nameInput.addEventListener('input', () => {
+                    group.label = nameInput.value;
+                    void this.saveAndRefresh();
+                });
+            }
+            const cleanup = this.renderBaseEditor(
+                body.createDiv({ cls: 'note-hierarchy-group-filter' }),
+                item,
+                `${kind}:${item.id}`,
+                group,
             );
-            void this.saveAndUpdateDefinitions();
-        });
+            if (group) this.renderGroupOptions(body, group);
+            const footer = body.createDiv({ cls: 'modal-button-container' });
+            const remove = footer.createEl('button', { text: kind === 'group' ? 'Delete group' : 'Delete icon rule', cls: 'mod-warning', attr: { type: 'button' } });
+            remove.addEventListener('click', () => {
+                if (group) this.plugin.settings.customGroups = this.plugin.settings.customGroups.filter((candidate) => candidate.id !== item.id);
+                else this.plugin.settings.iconRules = this.plugin.settings.iconRules.filter((candidate) => candidate.id !== item.id);
+                void this.saveAndRefresh();
+                close();
+            });
+            footer.createEl('button', { text: 'Done', cls: 'mod-cta', attr: { type: 'button' } }).addEventListener('click', close);
+            return cleanup;
+        }, () => this.updateDefinitions()).open();
+    }
 
-        const chevron = header.createEl('button', {
-            cls: 'clickable-icon note-hierarchy-group-collapse',
-            attr: { type: 'button' },
-        });
-        header.prepend(chevron);
-        const summary = card.createDiv({ cls: 'note-hierarchy-group-summary' });
-        const body = card.createDiv({ cls: 'note-hierarchy-group-body' });
-
-        const applyCollapsed = () => {
-            const collapsed = this.collapsedGroups.has(group.id);
-            card.classList.toggle('is-collapsed', collapsed);
-            const label = collapsed ? 'Expand group' : 'Collapse group';
-            chevron.setAttribute('aria-label', label);
-            chevron.setAttribute('aria-expanded', String(!collapsed));
-            setIcon(chevron, collapsed ? 'chevron-right' : 'chevron-down');
-            if (collapsed) summary.setText(group.label || 'Untitled');
-        };
-        let showEditor = () => {};
-        chevron.addEventListener('click', () => {
-            if (!this.collapsedGroups.delete(group.id)) this.collapsedGroups.add(group.id);
-            applyCollapsed();
-            if (!this.collapsedGroups.has(group.id)) showEditor();
-        });
-        applyCollapsed();
-
-        const filterSection = body.createDiv({ cls: 'note-hierarchy-group-filter' });
-        showEditor = this.renderBaseEditor(filterSection, group, `group:${group.id}`, group);
-
+    private renderGroupOptions(body: HTMLElement, group: CustomGroupSettings): void {
         const options = body.createEl('details', { cls: 'note-hierarchy-group-advanced' });
         options.createEl('summary', { text: 'Options' });
         new Setting(options)
@@ -713,17 +746,20 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
         };
         const stop = this.plugin.queries.subscribe(update);
         const unsubscribe = () => {
+            if (!active) return;
             active = false;
             stop();
             this.querySubscriptions.delete(unsubscribe);
         };
         this.querySubscriptions.add(unsubscribe);
         window.setTimeout(update, 0);
-        if (!group || !this.collapsedGroups.has(group.id))
-            window.setTimeout(() => {
-                if (container.isConnected) showEditor();
-            }, 0);
-        return showEditor;
+        window.setTimeout(() => {
+            if (container.isConnected) showEditor();
+        }, 0);
+        return () => {
+            unsubscribe();
+            this.clearBaseEditor(id);
+        };
     }
 
     private renderFilterSetting(

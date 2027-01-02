@@ -56,8 +56,9 @@ deleted note recreates it; any copy in the trash stays there.
 
 ## Bases filters
 Custom groups and icon rules use the Bases core plugin. Enable **Bases** under
-**Settings → Core plugins** and reload Hierarchical Notes. Use the embedded
-Bases filter controls in each group or icon rule.
+**Settings → Core plugins** and reload Hierarchical Notes. Select the edit button
+on a group or icon rule to configure its icon and Bases filters. Drag the handle
+to reorder items, or focus it and use the up and down arrow keys.
 
 
 ## AI Usage

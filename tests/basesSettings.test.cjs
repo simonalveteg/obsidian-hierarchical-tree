@@ -20,6 +20,7 @@ prototype.createEl = function (tag, options = {}) {
 prototype.createDiv = function (options) { return this.createEl('div', options); };
 prototype.createSpan = function (options) { return this.createEl('span', options); };
 prototype.setText = function (text) { this.textContent = text; };
+prototype.empty = function () { this.replaceChildren(); };
 
 const bundle = esbuild.buildSync({
     entryPoints: ['src/ui/settings.ts'],
@@ -36,6 +37,12 @@ const stub = {
         register() {}
     },
     PluginSettingTab: class { constructor(app) { this.app = app; } hide() {} },
+    Modal: class {
+        constructor(app) { this.app = app; this.contentEl = document.createElement('div'); }
+        setTitle(title) { this.title = title; }
+        open() { document.body.append(this.contentEl); this.onOpen(); }
+        close() { this.onClose(); this.contentEl.remove(); }
+    },
     FuzzySuggestModal: class {},
     TFolder: class {},
     Notice: class {},
@@ -59,7 +66,9 @@ new Function('require', 'module', 'exports', bundle.outputFiles[0].text)(
         if (id === 'obsidian') return stub;
         if (id === '../core/basesQueries') return { EMPTY_BASE: 'filters: "true"\n' };
         if (id === './view') return { NoteTreeView: class {}, VIEW_TYPE_NOTE_TREE: 'tree' };
-        if (id === './IconModal') return { IconModal: class {} };
+        if (id === './IconModal') return {
+            IconModal: class { static choose(app, current, onSelect) { onSelect('star'); } },
+        };
         if (id === './basesEditor') return {
             renderBasesEditor: async (app, source, el, owner, onChange) => {
                 visualEditors.push({ source, onChange });
@@ -128,7 +137,7 @@ test('property settings show placeholders and persist custom and default values'
     assert.equal(saved.at(-1).parentKey, 'up');
 });
 
-test('group and icon editors persist Bases YAML and show query results and errors', async () => {
+test('group and icon popups persist filters and release their editors on close', async () => {
     const listeners = new Set();
     const states = new Map([
         ['group:group', { paths: new Set(['a.md']), error: null, pending: false }],
@@ -163,65 +172,150 @@ test('group and icon editors persist Bases YAML and show query results and error
     document.body.append(container);
     tab.renderGroups(container);
     tab.renderIconRules(container);
+    assert.equal(container.querySelectorAll('textarea').length, 0);
+    assert.equal(container.querySelectorAll('.note-hierarchy-group-icon-button').length, 0);
+    assert.equal(container.querySelector('.note-hierarchy-group-name').textContent, 'Group');
+    assert.equal(container.querySelectorAll('.note-hierarchy-group-edit').length, 2);
+    const enabled = container.querySelector('.note-hierarchy-group-checkbox');
+    enabled.checked = false;
+    enabled.dispatchEvent(new window.Event('change'));
+    container.querySelectorAll('.note-hierarchy-group-edit')[0].click();
     await new Promise((resolve) => window.setTimeout(resolve, 5));
-    const iconDelete = container.querySelector('.is-icon-rule .note-hierarchy-group-delete');
-    const groupDelete = container.querySelector('.note-hierarchy-group-header:not(.is-icon-rule) .note-hierarchy-group-delete');
-    assert.equal(window.getComputedStyle(iconDelete).gridColumn, '4');
-    assert.notEqual(window.getComputedStyle(groupDelete).gridColumn, '4');
-    const editors = container.querySelectorAll('textarea');
-    const statuses = container.querySelectorAll('.note-hierarchy-filter-count');
-    assert.match(statuses[0].textContent, /1 direct match/);
-    assert.match(statuses[1].textContent, /Invalid formula/);
-    assert.equal(visualEditors.length, 2);
-    assert.equal(container.querySelector('details').hidden, true);
-    assert.doesNotMatch(container.textContent, /Global filters in Bases YAML/);
-    visualEditors[0].onChange('filters: "visual"');
-    assert.equal(editors[0].value, 'filters: "visual"');
-    editors[0].value = 'filters: \'file.hasTag("work")\'';
-    editors[0].dispatchEvent(new window.Event('input'));
-    editors[1].value = 'filters: \'status == "done"\'';
-    editors[1].dispatchEvent(new window.Event('input'));
+    let modal = document.body.lastElementChild;
+    assert.match(modal.querySelector('.note-hierarchy-filter-count').textContent, /1 direct match/);
+    assert.equal(modal.querySelector('details').hidden, true);
+    const name = modal.querySelector('.note-hierarchy-group-name-input');
+    assert.equal(name.parentElement, modal.querySelector('.note-hierarchy-group-icon-button').parentElement);
+    modal.querySelector('.note-hierarchy-group-icon-button').click();
+    name.value = 'Changed group';
+    name.dispatchEvent(new window.Event('input'));
+    visualEditors.at(-1).onChange('filters: "visual"');
+    const groupEditor = modal.querySelector('textarea');
+    assert.equal(groupEditor.value, 'filters: "visual"');
+    groupEditor.value = 'filters: \'file.hasTag("work")\'';
+    groupEditor.dispatchEvent(new window.Event('input'));
+    modal.querySelector('.mod-cta').click();
+    assert.equal(listeners.size, 0);
+    container.querySelectorAll('.note-hierarchy-group-edit')[1].click();
+    await new Promise((resolve) => window.setTimeout(resolve, 5));
+    modal = document.body.lastElementChild;
+    assert.match(modal.querySelector('.note-hierarchy-filter-count').textContent, /Invalid formula/);
+    assert.equal(modal.querySelector('.note-hierarchy-group-name-input'), null);
+    const iconEditor = modal.querySelector('textarea');
+    iconEditor.value = 'filters: \'status == "done"\'';
+    iconEditor.dispatchEvent(new window.Event('input'));
     await new Promise((resolve) => window.setTimeout(resolve, 250));
     await tab.saveQueue;
-    assert.equal(saved.customGroups[0].base, editors[0].value);
-    assert.equal(saved.iconRules[0].base, editors[1].value);
-    assert.equal(syncs, 1);
-    tab.hide();
+    assert.equal(saved.customGroups[0].base, groupEditor.value);
+    assert.equal(saved.customGroups[0].label, 'Changed group');
+    assert.equal(saved.customGroups[0].icon, 'star');
+    assert.equal(saved.customGroups[0].enabled, false);
+    assert.equal(saved.iconRules[0].base, iconEditor.value);
+    assert.ok(syncs >= 1);
+    modal.querySelector('.mod-cta').click();
     assert.equal(listeners.size, 0);
     allowVisualSaving = false;
     failNative = true;
-    tab.renderGroups(container);
+    container.querySelector('.note-hierarchy-group-edit').click();
     await new Promise((resolve) => window.setTimeout(resolve, 5));
-    const newCard = container.querySelectorAll('.note-hierarchy-custom-group')[2];
-    assert.match(newCard.textContent, /popup cannot save edits here/);
-    assert.equal(newCard.querySelector('.note-hierarchy-bases-visual').hasAttribute('inert'), true);
-    assert.equal(newCard.querySelector('details').hidden, false);
-    assert.equal(newCard.querySelector('details').open, true);
-    tab.hide();
+    modal = document.body.lastElementChild;
+    assert.match(modal.textContent, /popup cannot save edits here/);
+    assert.equal(modal.querySelector('.note-hierarchy-bases-visual').hasAttribute('inert'), true);
+    assert.equal(modal.querySelector('details').hidden, false);
+    assert.equal(modal.querySelector('details').open, true);
+    modal.querySelector('.mod-cta').click();
     failNative = false;
-    tab.renderGroups(container);
+    container.querySelector('.note-hierarchy-group-edit').click();
     await new Promise((resolve) => window.setTimeout(resolve, 5));
-    const inlineCard = Array.from(container.querySelectorAll('.note-hierarchy-custom-group')).at(-1);
-    assert.equal(inlineCard.querySelector('.note-hierarchy-bases-visual').classList.contains('is-inline'), true);
-    assert.equal(inlineCard.querySelector('details').hidden, true);
-    assert.equal(inlineCard.querySelector('details').open, false);
-    tab.hide();
+    modal = document.body.lastElementChild;
+    assert.equal(modal.querySelector('.note-hierarchy-bases-visual').classList.contains('is-inline'), true);
+    assert.equal(modal.querySelector('details').hidden, true);
+    modal.querySelector('.mod-cta').click();
     allowVisualSaving = true;
     failNative = true;
-    tab.renderGroups(container);
+    container.querySelector('.note-hierarchy-group-edit').click();
     await new Promise((resolve) => window.setTimeout(resolve, 5));
-    const fallbackCard = Array.from(container.querySelectorAll('.note-hierarchy-custom-group')).at(-1);
-    assert.match(fallbackCard.textContent, /Use the filter popup instead/);
-    assert.equal(fallbackCard.querySelector('details').hidden, false);
-    assert.equal(fallbackCard.querySelector('.note-hierarchy-bases-visual').hasAttribute('inert'), false);
-    tab.hide();
+    modal = document.body.lastElementChild;
+    assert.match(modal.textContent, /Use the filter popup instead/);
+    assert.equal(modal.querySelector('details').hidden, false);
+    assert.equal(modal.querySelector('.note-hierarchy-bases-visual').hasAttribute('inert'), false);
+    modal.querySelector('.mod-cta').click();
     failNative = false;
     delayPopup = true;
-    tab.renderGroups(container);
+    container.querySelector('.note-hierarchy-group-edit').click();
     await new Promise((resolve) => window.setTimeout(resolve, 5));
-    const pendingPopupCard = Array.from(container.querySelectorAll('.note-hierarchy-custom-group')).at(-1);
-    assert.equal(pendingPopupCard.querySelector('.note-hierarchy-bases-visual').classList.contains('is-inline'), true);
-    assert.doesNotMatch(pendingPopupCard.textContent, /Loading filter editor/);
+    modal = document.body.lastElementChild;
+    assert.equal(modal.querySelector('.note-hierarchy-bases-visual').classList.contains('is-inline'), true);
+    assert.doesNotMatch(modal.textContent, /Loading filter editor/);
+    modal.querySelector('.mod-cta').click();
+    delayPopup = false;
+    container.querySelectorAll('.note-hierarchy-group-edit')[1].click();
+    modal = document.body.lastElementChild;
+    modal.querySelector('.mod-warning').click();
+    await tab.saveQueue;
+    assert.equal(settings.iconRules.length, 0);
+    assert.equal(saved.iconRules.length, 0);
+    assert.equal(listeners.size, 0);
     tab.hide();
+    container.remove();
+});
+
+test('group and icon handles reorder independently by keyboard and pointer', async () => {
+    const settings = {
+        customGroups: ['a', 'b', 'c'].map((id) => ({ id, label: id, icon: null, enabled: true, base: '' })),
+        iconRules: ['x', 'y'].map((id) => ({ id, icon: null, enabled: true, base: '' })),
+    };
+    const saved = [];
+    const plugin = {
+        settings, register() {}, async saveData(data) { saved.push(data); }, syncQueries() {},
+    };
+    const app = { workspace: { getLeavesOfType: () => [] } };
+    const tab = new compiled.exports.NoteHierarchySettingTab(app, plugin, 'test');
+    const container = document.createElement('div');
+    document.body.append(container);
+    tab.renderGroups(container);
+    tab.renderIconRules(container);
+    const lists = container.querySelectorAll('.note-hierarchy-custom-groups-list');
+    const groupHandle = lists[0].querySelector('.note-hierarchy-group-move');
+    assert.equal(groupHandle.hasAttribute('aria-label'), false);
+    assert.equal(groupHandle.hasAttribute('title'), false);
+    assert.equal(groupHandle.textContent, 'Reorder group. Use up and down arrow keys.');
+    groupHandle.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    assert.deepEqual(settings.customGroups.map((item) => item.id), ['b', 'a', 'c']);
+    assert.deepEqual(Array.from(lists[0].children, (row) => row.dataset.itemId), ['b', 'a', 'c']);
+    assert.equal(document.activeElement, groupHandle);
+    await tab.saveQueue;
+    const savesBeforeDrag = saved.length;
+    const iconRows = lists[1].querySelectorAll('.note-hierarchy-custom-group-row');
+    const iconHandle = iconRows[0].querySelector('.note-hierarchy-group-move');
+    assert.equal(iconHandle.textContent, 'Reorder icon rule. Use up and down arrow keys.');
+    iconHandle.setPointerCapture = () => {};
+    iconRows[0].getBoundingClientRect = () => ({ top: 0, height: 40 });
+    iconRows[1].getBoundingClientRect = () => ({ top: 50, height: 40 });
+    const pointer = (type, clientY = 10) => {
+        const event = new window.Event(type, { bubbles: true });
+        Object.assign(event, { button: 0, pointerId: 1, clientX: 10, clientY });
+        iconHandle.dispatchEvent(event);
+    };
+    pointer('pointerdown');
+    pointer('pointermove', 30);
+    assert.equal(iconRows[0].style.transform, 'translateY(20px)');
+    assert.deepEqual(Array.from(lists[1].children, (row) => row.dataset.itemId), ['x', 'y']);
+    pointer('pointermove', 80);
+    assert.deepEqual(Array.from(lists[1].children, (row) => row.dataset.itemId), ['y', 'x']);
+    assert.deepEqual(settings.iconRules.map((item) => item.id), ['x', 'y']);
+    assert.equal(saved.length, savesBeforeDrag);
+    pointer('pointercancel');
+    assert.deepEqual(Array.from(lists[1].children, (row) => row.dataset.itemId), ['x', 'y']);
+    assert.equal(iconRows[0].style.transform, '');
+    pointer('pointerdown');
+    pointer('pointermove', 80);
+    pointer('pointerup', 80);
+    assert.equal(iconRows[0].style.transform, '');
+    assert.deepEqual(settings.iconRules.map((item) => item.id), ['y', 'x']);
+    assert.deepEqual(Array.from(lists[1].children, (row) => row.dataset.itemId), ['y', 'x']);
+    await tab.saveQueue;
+    assert.deepEqual(saved.at(-1).iconRules.map((item) => item.id), ['y', 'x']);
+    assert.deepEqual(saved.at(-1).customGroups.map((item) => item.id), ['b', 'a', 'c']);
     container.remove();
 });

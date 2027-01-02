@@ -268,7 +268,7 @@
 .note-hierarchy-custom-group {
     container-type: inline-size;
     min-width: 0;
-    padding: var(--size-4-3);
+    padding: var(--size-4-1) var(--size-4-2);
     border: 1px solid var(--background-modifier-border);
     border-radius: var(--radius-s);
     background: var(--background-primary);
@@ -281,41 +281,9 @@
 
 .note-hierarchy-group-header {
     display: grid;
-    grid-template-columns: 28px 18px 34px minmax(0, 1fr) 30px;
+    grid-template-columns: 18px 34px minmax(0, 1fr) 30px;
     align-items: center;
     gap: var(--size-2-3);
-}
-
-.note-hierarchy-group-header.is-icon-rule {
-    grid-template-columns: 18px 34px minmax(0, 1fr) 30px;
-}
-
-.note-hierarchy-group-header.is-icon-rule .note-hierarchy-group-delete {
-    grid-column: 4;
-}
-
-.note-hierarchy-group-body {
-    margin-block-start: var(--size-4-2);
-}
-
-.note-hierarchy-icon-rule-count {
-    color: var(--text-muted);
-    font-size: var(--font-ui-small);
-}
-
-.note-hierarchy-group-summary {
-    display: none;
-    margin-block-start: var(--size-2-2);
-    color: var(--text-muted);
-    font-size: var(--font-ui-small);
-}
-
-.note-hierarchy-custom-group.is-collapsed .note-hierarchy-group-summary {
-    display: block;
-}
-
-.note-hierarchy-custom-group.is-collapsed .note-hierarchy-group-body {
-    display: none;
 }
 
 .note-hierarchy-group-advanced {
@@ -339,7 +307,7 @@
 
 .note-hierarchy-custom-group-row {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: var(--size-2-2);
     min-width: 0;
 }
@@ -353,16 +321,12 @@
     flex: 1 1 auto;
 }
 
-.note-hierarchy-group-mover {
-    display: flex;
-    flex-direction: column;
-    flex: 0 0 auto;
-    margin-block-start: var(--size-4-3);
-}
-
 .note-hierarchy-group-move {
     width: 28px;
-    height: 26px;
+    height: 32px;
+    flex: 0 0 auto;
+    cursor: grab;
+    touch-action: none;
 }
 
 .note-hierarchy-group-move svg {
@@ -370,9 +334,31 @@
     height: var(--icon-m);
 }
 
-.note-hierarchy-group-move:disabled {
-    opacity: 0.3;
-    cursor: default;
+.note-hierarchy-visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+}
+
+.note-hierarchy-custom-group-row.is-dragging {
+    position: relative;
+    z-index: 2;
+    opacity: 0.95;
+    will-change: transform;
+}
+
+.note-hierarchy-custom-group-row.is-dragging > .note-hierarchy-custom-group {
+    box-shadow: var(--shadow-s);
+}
+
+.note-hierarchy-custom-group-row.is-dragging .note-hierarchy-group-move {
+    cursor: grabbing;
 }
 
 .note-hierarchy-group-checkbox {
@@ -383,39 +369,53 @@
     cursor: pointer;
 }
 
-.note-hierarchy-group-icon-button {
+.note-hierarchy-group-icon-button,
+.note-hierarchy-group-icon {
     display: flex;
     width: 32px;
     height: 32px;
     align-items: center;
     justify-content: center;
-    border: 1px solid var(--background-modifier-border);
-    border-radius: var(--radius-s);
-    background: var(--background-primary);
     color: var(--text-accent);
 }
 
-.note-hierarchy-group-icon-button svg {
-    width: var(--icon-m);
-    height: var(--icon-m);
+.note-hierarchy-group-icon-button {
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-s);
+    background: var(--background-primary);
+}
+
+.note-hierarchy-group-icon-button svg,
+.note-hierarchy-group-icon svg {
+    width: 18px;
+    height: 18px;
 }
 
 .note-hierarchy-group-name {
-    width: 100%;
     min-width: 0;
-    padding: var(--size-2-2) var(--size-2-3);
-    border: 1px solid transparent;
-    border-radius: var(--radius-s);
-    background: transparent;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     color: var(--text-normal);
-    font-size: var(--font-ui-large);
+    font-size: var(--font-ui-small);
     font-weight: var(--font-semibold);
 }
 
-.note-hierarchy-group-name:focus {
-    border-color: var(--background-modifier-border-focus);
-    background: var(--background-primary);
-    outline: none;
+.note-hierarchy-item-identity {
+    display: flex;
+    align-items: center;
+    gap: var(--size-4-2);
+    margin-block-end: var(--size-4-3);
+}
+
+.note-hierarchy-item-identity .note-hierarchy-group-icon-button {
+    flex: 0 0 32px;
+    padding: 0;
+}
+
+.note-hierarchy-group-name-input {
+    flex: 1 1 auto;
+    min-width: 0;
 }
 
 .note-hierarchy-group-options {
@@ -428,11 +428,6 @@
     font-size: var(--font-ui-small);
 }
 
-.note-hierarchy-group-delete {
-    color: var(--text-muted);
-}
-
-.note-hierarchy-group-delete:hover,
 .note-hierarchy-filter-remove:hover {
     color: var(--text-error);
 }
