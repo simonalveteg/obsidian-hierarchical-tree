@@ -43,7 +43,8 @@ new Function('require', 'module', 'exports', toolbarCode)(
         ({
             obsidian,
             '../actions/createNote': {
-                addChildNote: async () => ({ path: 'new.md' }),
+                createNote: async () => ({ path: 'new.md' }),
+                openNewNote: async () => {},
             },
             '../actions/notices': { noteActionNotice: () => '' },
             './menu': { showSortMenu: () => {} },

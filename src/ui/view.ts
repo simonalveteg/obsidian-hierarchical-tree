@@ -261,11 +261,6 @@ export class NoteTreeView extends ItemView {
                             return file ? [file] : [];
                         },
                         notice: (message) => new Notice(message),
-                        openFile: async (file) => {
-                            await this.app.workspace
-                                .getLeaf(false)
-                                .openFile(file);
-                        },
                         prepareParentChange: (note, parent) =>
                             this.prepareParentChange(note, parent),
                         onReparented: (notes, target) => {

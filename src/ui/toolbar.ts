@@ -1,7 +1,7 @@
 import { Notice, setIcon, type App, type TFile } from 'obsidian';
 import type { TreeNode } from '../core/tree';
 import type { TreeStore } from './store';
-import { addChildNote, focusNoteName } from '../actions/createNote';
+import { createNote, openNewNote } from '../actions/createNote';
 import { noteActionNotice } from '../actions/notices';
 import { type SortControls, showSortMenu } from './menu';
 import { createSearchSuggestions } from './searchSuggestions';
@@ -47,15 +47,10 @@ export function createTreeToolbar(
     });
 
     createButton(toolbar, 'New note', 'square-pen', () => {
-        void addChildNote(app).then((file) =>
-            app.workspace
-                .getLeaf(false)
-                .openFile(file)
-                .then(async () => {
-                    await focusNoteName(app);
-                    new Notice(noteActionNotice('Created', [file.path]));
-                }),
-        );
+        void createNote(app).then(async (file) => {
+            await openNewNote(app, file);
+            new Notice(noteActionNotice('Created', [file.path]));
+        });
     });
     const sortButton = createButton(
         toolbar,
