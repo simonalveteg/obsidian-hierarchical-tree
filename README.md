@@ -16,7 +16,6 @@ If you create a new note as a child of an existing note, it will be placed into 
 - Add icons to notes with icon rules, or set one per note
 - Easily export notes and their attachments to a zip file
 
-![Group settings](./images/group-settings.png)
 
 ## Set a parent
 
@@ -45,7 +44,11 @@ Any action taken with the plugin (such as moving notes, changing icons, etc) is 
 ## Bases filters
 Custom groups and icon rules use the Bases core plugin. Enable **Bases** under **Settings → Core plugins** and reload Hierarchical Notes. Select the edit button on a group or icon rule to configure its icon and Bases filters.
 
-![alt text](./images/base-filter.png)
+<div align="center">
+
+![Group settings](./images/group-settings.png) ![alt text](./images/base-filter.png)
+
+</div>
 
 ## AI Usage
 
