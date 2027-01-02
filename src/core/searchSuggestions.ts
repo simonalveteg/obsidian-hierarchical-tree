@@ -50,19 +50,19 @@ export function getSearchContext(
     const rest = (quoted ? /^(?:\\.|[^"\\])*"(?=\s|$)/ : /^\S*/).exec(after);
     return {
         type: type.toLocaleLowerCase() as
-            | 'path'
-            | 'file'
-            | 'tag'
-            | 'group'
-            | 'section',
+            'path' | 'file' | 'tag' | 'group' | 'section',
         start: scoped.index + space.length,
         end: cursor + (rest?.[0].length ?? 0),
         excluded: minus === '-',
         query: quoted
-            ? typed.slice(1).replace(
-                  type.toLocaleLowerCase() === 'group' ? /\\(["\\])/g : /\\"/g,
-                  '$1',
-              )
+            ? typed
+                  .slice(1)
+                  .replace(
+                      type.toLocaleLowerCase() === 'group'
+                          ? /\\(["\\])/g
+                          : /\\"/g,
+                      '$1',
+                  )
             : typed,
     };
 }

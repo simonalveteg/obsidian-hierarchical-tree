@@ -42,7 +42,10 @@ export class NoteActionModal extends Modal {
         this.summaryEl = this.contentEl.createDiv({
             cls: 'note-tree-action-selection',
         });
-        if (this.operation === SelectionOperation.Export || this.operation === SelectionOperation.Delete)
+        if (
+            this.operation === SelectionOperation.Export ||
+            this.operation === SelectionOperation.Delete
+        )
             this.summaryRoot = createRoot(this.summaryEl);
         this.renderSummary();
 
@@ -91,7 +94,11 @@ export class NoteActionModal extends Modal {
             const count = this.selectedFiles.length;
             if (this.operation === SelectionOperation.Export) {
                 flushSync(() =>
-                    root.render(createElement(ExportSummary, { files: this.selectedFiles })),
+                    root.render(
+                        createElement(ExportSummary, {
+                            files: this.selectedFiles,
+                        }),
+                    ),
                 );
             } else {
                 flushSync(() =>

@@ -12,12 +12,18 @@ import {
 const VIEW_TYPE = 'hierarchical-notes-query';
 const SINK_KEY = 'hierarchicalNotesQuery';
 const sinks = new Map<string, (paths: Set<string>) => void>();
-const controllerSinks = new Map<string, (controller: QueryController) => void>();
+const controllerSinks = new Map<
+    string,
+    (controller: QueryController) => void
+>();
 let nextId = 0;
 
 export const EMPTY_BASE = 'filters: "true"\n';
 
-function parseBase(source: string): { base: Record<string, unknown>; view: Record<string, unknown> | null } {
+function parseBase(source: string): {
+    base: Record<string, unknown>;
+    view: Record<string, unknown> | null;
+} {
     const parsed: unknown = parseYaml(source);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
         throw new Error('Enter a YAML object with a filters section.');
@@ -31,16 +37,26 @@ function parseBase(source: string): { base: Record<string, unknown>; view: Recor
     return { base, view: view as Record<string, unknown> };
 }
 
-function removeFalseConjunct(value: unknown): { value: unknown; changed: boolean } {
+function removeFalseConjunct(value: unknown): {
+    value: unknown;
+    changed: boolean;
+} {
     if (value === 'false') return { value: undefined, changed: true };
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return { value, changed: false };
+    if (!value || typeof value !== 'object' || Array.isArray(value))
+        return { value, changed: false };
     const group = value as Record<string, unknown>;
     if (Object.keys(group).length !== 1 || !Array.isArray(group.and))
         return { value, changed: false };
     const children = group.and.map(removeFalseConjunct);
-    if (!children.some((child) => child.changed)) return { value, changed: false };
-    const remaining = children.map((child) => child.value).filter((child) => child !== undefined);
-    return { value: remaining.length ? { and: remaining } : undefined, changed: true };
+    if (!children.some((child) => child.changed))
+        return { value, changed: false };
+    const remaining = children
+        .map((child) => child.value)
+        .filter((child) => child !== undefined);
+    return {
+        value: remaining.length ? { and: remaining } : undefined,
+        changed: true,
+    };
 }
 
 export function removeLegacyFalseFilters(source: string): string {
@@ -69,16 +85,22 @@ export function queryBase(source: string, key: string): string {
     const { base, view } = parseBase(source);
     return stringifyYaml({
         ...base,
-        views: [{
-            type: VIEW_TYPE,
-            name: 'Hierarchical notes',
-            ...(view?.filters !== undefined ? { filters: view.filters } : {}),
-            [SINK_KEY]: key,
-        }],
+        views: [
+            {
+                type: VIEW_TYPE,
+                name: 'Hierarchical notes',
+                ...(view?.filters !== undefined
+                    ? { filters: view.filters }
+                    : {}),
+                [SINK_KEY]: key,
+            },
+        ],
     });
 }
 
-export function watchBasesController(callback: (controller: QueryController) => void): {
+export function watchBasesController(
+    callback: (controller: QueryController) => void,
+): {
     key: string;
     dispose: () => void;
 } {
@@ -88,7 +110,15 @@ export function watchBasesController(callback: (controller: QueryController) => 
 }
 
 export function fenceBase(source: string): string {
-    const fence = '~'.repeat(Math.max(4, ...Array.from(source.matchAll(/~+/g), (match) => match[0].length + 1)));
+    const fence = '~'.repeat(
+        Math.max(
+            4,
+            ...Array.from(
+                source.matchAll(/~+/g),
+                (match) => match[0].length + 1,
+            ),
+        ),
+    );
     return `${fence}base\n${source.trimEnd()}\n${fence}`;
 }
 
@@ -103,10 +133,9 @@ export class NotesBasesView extends BasesView {
         const key = this.config.get(SINK_KEY);
         if (typeof key === 'string') {
             controllerSinks.get(key)?.(this.controller);
-            sinks.get(key)?.(new Set(
-                this.data.data
-                    .map((entry) => entry.file.path),
-            ));
+            sinks.get(key)?.(
+                new Set(this.data.data.map((entry) => entry.file.path)),
+            );
         }
     }
 }
@@ -137,7 +166,9 @@ class ActiveQuery extends Component {
 
     onload(): void {
         this.active = true;
-        sinks.set(this.key, (paths) => this.report({ paths, error: null, pending: false }));
+        sinks.set(this.key, (paths) =>
+            this.report({ paths, error: null, pending: false }),
+        );
         this.register(() => {
             this.active = false;
             sinks.delete(this.key);
@@ -153,31 +184,50 @@ class ActiveQuery extends Component {
             if (error && this.active)
                 this.report({ paths: new Set(), error, pending: false });
         });
-        observer.observe(el, { childList: true, subtree: true, characterData: true });
+        observer.observe(el, {
+            childList: true,
+            subtree: true,
+            characterData: true,
+        });
         this.register(() => observer.disconnect());
         try {
             const source = queryBase(this.source, this.key);
-            await MarkdownRenderer.render(this.app, fenceBase(source), el, '', this);
+            await MarkdownRenderer.render(
+                this.app,
+                fenceBase(source),
+                el,
+                '',
+                this,
+            );
             if (!this.active) return;
             const error = el.querySelector('.bases-error')?.textContent?.trim();
             if (error) throw new Error(error);
             if (!el.querySelector('.bases-view'))
-                throw new Error('Bases could not render this query. Enable the Bases core plugin.');
+                throw new Error(
+                    'Bases could not render this query. Enable the Bases core plugin.',
+                );
         } catch (error) {
             if (!this.active) return;
-            const message = error instanceof Error ? error.message : String(error);
+            const message =
+                error instanceof Error ? error.message : String(error);
             this.report({ paths: new Set(), error: message, pending: false });
         }
     }
 }
 
 export class BasesQueries extends Component {
-    private readonly queries = new Map<string, { source: string; query: ActiveQuery }>();
+    private readonly queries = new Map<
+        string,
+        { source: string; query: ActiveQuery }
+    >();
     private readonly states = new Map<string, QueryState>();
     private readonly listeners = new Set<() => void>();
     private host: HTMLElement | null = null;
 
-    constructor(private readonly app: App, private readonly available: boolean) {
+    constructor(
+        private readonly app: App,
+        private readonly available: boolean,
+    ) {
         super();
     }
 
@@ -213,7 +263,9 @@ export class BasesQueries extends Component {
     }
 
     sync(definitions: QueryDefinition[]): void {
-        const wanted = new Map(definitions.map((definition) => [definition.id, definition.base]));
+        const wanted = new Map(
+            definitions.map((definition) => [definition.id, definition.base]),
+        );
         for (const [id, current] of this.queries) {
             if (wanted.get(id) === current.source) continue;
             this.removeChild(current.query);
@@ -233,13 +285,25 @@ export class BasesQueries extends Component {
                 });
                 continue;
             }
-            this.states.set(id, { paths: new Set(), error: null, pending: true });
-            const query = new ActiveQuery(this.app, this.host, source, (state) => {
-                if (state.error && this.states.get(id)?.error !== state.error)
-                    new Notice(`Bases query ${id}: ${state.error}`);
-                this.states.set(id, state);
-                for (const listener of this.listeners) listener();
+            this.states.set(id, {
+                paths: new Set(),
+                error: null,
+                pending: true,
             });
+            const query = new ActiveQuery(
+                this.app,
+                this.host,
+                source,
+                (state) => {
+                    if (
+                        state.error &&
+                        this.states.get(id)?.error !== state.error
+                    )
+                        new Notice(`Bases query ${id}: ${state.error}`);
+                    this.states.set(id, state);
+                    for (const listener of this.listeners) listener();
+                },
+            );
             this.queries.set(id, { source, query });
             this.addChild(query);
         }
@@ -248,17 +312,23 @@ export class BasesQueries extends Component {
 }
 
 export function registerNotesBasesView(plugin: {
-    registerBasesView: (id: string, registration: {
-        name: string;
-        icon: string;
-        factory: (controller: QueryController) => NotesBasesView;
-    }) => boolean;
+    registerBasesView: (
+        id: string,
+        registration: {
+            name: string;
+            icon: string;
+            factory: (controller: QueryController) => NotesBasesView;
+        },
+    ) => boolean;
 }): boolean {
     const available = plugin.registerBasesView(VIEW_TYPE, {
         name: 'Hierarchical notes query',
         icon: 'list-tree',
         factory: (controller) => new NotesBasesView(controller),
     });
-    if (!available) new Notice('Enable the Bases core plugin to use Hierarchical Notes filters.');
+    if (!available)
+        new Notice(
+            'Enable the bases core plugin to use hierarchical notes filters.',
+        );
     return available;
 }

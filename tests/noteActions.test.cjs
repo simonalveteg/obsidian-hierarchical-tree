@@ -60,8 +60,8 @@ test('copy path action routes each submenu option and defaults to the vault path
     assert.equal(copyPathAction.title, 'Copy path');
     const items = copyPathAction.submenu(selection, env);
     assert.deepEqual(items.map((item) => item.title), [
-        'vault folder',
-        'system root',
+        'Vault folder',
+        'System root',
         'as Obsidian URL',
     ]);
     for (const item of items) await item.run();

@@ -115,11 +115,14 @@ function GroupTree({
     const searchCollapsedKey = JSON.stringify([...store.searchCollapsed]);
     const expandedItems = useMemo(() => {
         if (searching) {
-            const collapsed = new Set(JSON.parse(searchCollapsedKey) as string[]);
+            const collapsed = new Set(
+                JSON.parse(searchCollapsedKey) as string[],
+            );
             return [...entries.values()]
                 .filter(
                     (entry) =>
-                        (entry.node.kind === 'group' || entry.children.length > 0) &&
+                        (entry.node.kind === 'group' ||
+                            entry.children.length > 0) &&
                         !collapsed.has(entry.node.key),
                 )
                 .map((entry) => entry.node.key);
@@ -138,9 +141,7 @@ function GroupTree({
         state: { expandedItems, focusedItem: store.focusedKey },
         setExpandedItems: (value) => {
             const next =
-                typeof value === 'function'
-                    ? value(expandedItems)
-                    : value;
+                typeof value === 'function' ? value(expandedItems) : value;
             if (searching) {
                 const nextKeys = new Set(next);
                 const collapsed = new Set(store.searchCollapsed);
@@ -156,8 +157,7 @@ function GroupTree({
             }
             for (const key of [...store.expanded])
                 if (!next.includes(key)) store.expanded.delete(key);
-            for (const key of next)
-                store.expanded.add(key);
+            for (const key of next) store.expanded.add(key);
         },
         setFocusedItem: (value) => {
             store.focusedKey =
@@ -245,9 +245,10 @@ function GroupTree({
         range: Parameters<typeof defaultRangeExtractor>[0],
     ) => {
         const indexes = new Set(defaultRangeExtractor(range));
-        const renameIndex = store.renamingKey === null
-            ? undefined
-            : itemIndexes.get(store.renamingKey);
+        const renameIndex =
+            store.renamingKey === null
+                ? undefined
+                : itemIndexes.get(store.renamingKey);
         if (renameIndex !== undefined) indexes.add(renameIndex);
         for (const index of [...indexes]) {
             if (index >= items.length) continue;
@@ -279,7 +280,12 @@ function GroupTree({
     useEffect(() => {
         const element = container.current;
         const viewport = element?.parentElement;
-        if (!store.scrollToSelection || !store.selectedKey || !element || !viewport)
+        if (
+            !store.scrollToSelection ||
+            !store.selectedKey ||
+            !element ||
+            !viewport
+        )
             return;
         const index = itemIndexes.get(store.selectedKey);
         if (index === undefined) return;
@@ -288,7 +294,10 @@ function GroupTree({
             viewport.getBoundingClientRect().top +
             viewport.scrollTop;
         viewport.scrollTo({
-            top: groupTop + index * ROW_HEIGHT + (ROW_HEIGHT - viewport.clientHeight) / 2,
+            top:
+                groupTop +
+                index * ROW_HEIGHT +
+                (ROW_HEIGHT - viewport.clientHeight) / 2,
             behavior: 'auto',
         });
     }, [
@@ -598,7 +607,12 @@ function TreeRow({
                 style={
                     { '--level': level, pointerEvents: 'auto' } as CSSProperties
                 }
-                draggable={store.renamingKey !== node.key && file !== null && file.extension === 'md' && dragAndDropEnabled}
+                draggable={
+                    store.renamingKey !== node.key &&
+                    file !== null &&
+                    file.extension === 'md' &&
+                    dragAndDropEnabled
+                }
             >
                 {item.isFolder() ? (
                     <span
@@ -624,7 +638,9 @@ function TreeRow({
                 {store.renamingKey === node.key ? (
                     <RenameInput node={node} store={store} actions={actions} />
                 ) : (
-                    <span className={`note-tree-name${level === 0 ? ' is-bold' : ''}`}>
+                    <span
+                        className={`note-tree-name${level === 0 ? ' is-bold' : ''}`}
+                    >
                         {nodeLabel(node)}
                     </span>
                 )}

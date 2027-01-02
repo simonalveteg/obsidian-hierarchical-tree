@@ -61,7 +61,9 @@ export class IconModal extends Modal {
     }
 
     private updateCurrent() {
-        const icons = this.files.map((file) => frontmatterIcon(this.app, file, this.iconProperty));
+        const icons = this.files.map((file) =>
+            frontmatterIcon(this.app, file, this.iconProperty),
+        );
         this.hasAnyIcon = icons.some((icon) => icon !== null);
         this.current = this.onSelect
             ? (this.initialIcon ?? null)
@@ -309,7 +311,13 @@ export class IconModal extends Modal {
                 );
                 if ((previous ?? null) !== icon)
                     changes.push(
-                        iconChange(this.app, file.path, property, previous, icon),
+                        iconChange(
+                            this.app,
+                            file.path,
+                            property,
+                            previous,
+                            icon,
+                        ),
                     );
             }
             record();

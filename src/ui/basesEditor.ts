@@ -23,7 +23,10 @@ interface EditorBlock {
 
 const editorBlocks = new WeakMap<HTMLElement, EditorBlock>();
 
-export function connectBasesEditor(el: HTMLElement, context: MarkdownPostProcessorContext): void {
+export function connectBasesEditor(
+    el: HTMLElement,
+    context: MarkdownPostProcessorContext,
+): void {
     const block = editorBlocks.get(el);
     if (!block) return;
     const editable = context as EditableContext;
@@ -44,15 +47,23 @@ export function connectBasesEditor(el: HTMLElement, context: MarkdownPostProcess
         const lastNewline = text.lastIndexOf('\n');
         const opening = text.slice(0, firstNewline);
         const closing = text.slice(lastNewline + 1);
-        if (!/^~{4,}base$/.test(opening) || closing !== opening.slice(0, -4) || lastNewline <= firstNewline) {
-            block.onError('Bases returned an invalid editor block. Changes were not saved.');
+        if (
+            !/^~{4,}base$/.test(opening) ||
+            closing !== opening.slice(0, -4) ||
+            lastNewline <= firstNewline
+        ) {
+            block.onError(
+                'Bases returned an invalid editor block. Changes were not saved.',
+            );
             return;
         }
         const source = text.slice(firstNewline + 1, lastNewline);
         try {
             editorBase(source);
         } catch (error) {
-            block.onError(error instanceof Error ? error.message : String(error));
+            block.onError(
+                error instanceof Error ? error.message : String(error),
+            );
             return;
         }
         block.onChange(source);

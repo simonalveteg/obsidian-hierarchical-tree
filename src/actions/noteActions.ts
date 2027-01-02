@@ -1,5 +1,12 @@
 import { FileSystemAdapter, Platform, type TFile } from 'obsidian';
-import { UiSection, UiTarget, type ActionDef, type CopyPathFormat, type Env, type Selection } from './actionTypes';
+import {
+    UiSection,
+    UiTarget,
+    type ActionDef,
+    type CopyPathFormat,
+    type Env,
+    type Selection,
+} from './actionTypes';
 import { getSelectedSubtreeFiles } from './selectedNotes';
 import { describeNotes, noteActionNotice } from './notices';
 import { deleteChange } from './changes';
@@ -45,19 +52,20 @@ export const copyPathAction: ActionDef = {
         if (selection.kind !== UiTarget.Note) return [];
         return [
             {
-                title: 'from vault folder',
+                title: 'Vault folder',
                 icon: 'vault',
                 run: () => env.ui.copyPath?.(selection.note.file, 'vault'),
             },
             {
-                title: 'from system root',
+                title: 'System root',
                 icon: 'hard-drive',
                 run: () => env.ui.copyPath?.(selection.note.file, 'system'),
             },
             {
                 title: 'as Obsidian URL',
                 icon: 'link',
-                run: () => env.ui.copyPath?.(selection.note.file, 'obsidian-url'),
+                run: () =>
+                    env.ui.copyPath?.(selection.note.file, 'obsidian-url'),
             },
         ];
     },
@@ -165,4 +173,3 @@ async function deleteFiles(files: TFile[], env: Env): Promise<void> {
         changes,
     );
 }
-

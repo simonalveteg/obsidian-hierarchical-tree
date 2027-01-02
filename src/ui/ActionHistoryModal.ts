@@ -26,7 +26,9 @@ export class ActionHistoryModal extends Modal {
             list.createEl('p', { text: 'No actions yet' });
         for (const entry of actionHistory.entries) {
             const section = list.createDiv({ cls: 'note-tree-history-entry' });
-            const header = section.createDiv({ cls: 'note-tree-history-header' });
+            const header = section.createDiv({
+                cls: 'note-tree-history-header',
+            });
             const heading = header.createDiv({ cls: 'note-tree-history-text' });
             heading.createDiv({
                 cls: 'note-tree-history-title',
@@ -38,7 +40,9 @@ export class ActionHistoryModal extends Modal {
             });
             this.addRevert(header, 'Revert action', entry.changes);
             for (const change of entry.changes) {
-                const row = section.createDiv({ cls: 'note-tree-history-change' });
+                const row = section.createDiv({
+                    cls: 'note-tree-history-change',
+                });
                 const text = row.createDiv({ cls: 'note-tree-history-text' });
                 text.createDiv({ text: change.paths[0] });
                 const detail = text.createDiv({
@@ -90,7 +94,8 @@ export class ActionHistoryModal extends Modal {
         this.busy = false;
         if (this.unsubscribe) this.render();
         if (errors.length > 0) {
-            const more = errors.length > 3 ? `\nand ${errors.length - 3} more` : '';
+            const more =
+                errors.length > 3 ? `\nand ${errors.length - 3} more` : '';
             new Notice(
                 `Could not revert:\n${errors.slice(0, 3).join('\n')}${more}`,
             );

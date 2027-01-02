@@ -68,7 +68,7 @@ test('rename is registered among the available menu actions', () => {
 });
 
 test('group menu places rename directly after edit without changing note menus', () => {
-    let menu;
+    let menuItems;
     const calls = [];
     class MenuItem {
         setTitle(title) { this.title = title; return this; }
@@ -76,7 +76,7 @@ test('group menu places rename directly after edit without changing note menus',
         onClick(callback) { this.click = callback; return this; }
     }
     class Menu {
-        constructor() { this.items = []; menu = this; }
+        constructor() { this.items = []; menuItems = this.items; }
         addItem(callback) {
             const item = new MenuItem();
             callback(item);
@@ -98,18 +98,18 @@ test('group menu places rename directly after edit without changing note menus',
     });
     const env = { ui: { openGroupSettings: (id) => calls.push(['edit', id]) } };
     showMenu({ kind: 'group', group: { id: 'custom' } }, null, {}, 'custom', env, []);
-    assert.deepEqual(menu.items.map((item) => item.title), ['Edit group', 'Rename', '---', 'Create']);
-    menu.items[0].click();
-    menu.items[1].click();
+    assert.deepEqual(menuItems.map((item) => item.title), ['Edit group', 'Rename', '---', 'Create']);
+    menuItems[0].click();
+    menuItems[1].click();
     assert.deepEqual(calls, [
         ['edit', 'custom'],
         ['rename', { kind: UiTarget.Group, groupId: 'custom' }],
     ]);
 
     showMenu({ kind: 'file', file: {}, key: 'note' }, null, {}, 'custom', env, []);
-    assert.deepEqual(menu.items.map((item) => item.title), ['Create', '---', 'Rename']);
+    assert.deepEqual(menuItems.map((item) => item.title), ['Create', '---', 'Rename']);
     showMenu({ kind: 'group', group: { id: 'shortcuts' } }, null, {}, 'shortcuts', env, []);
-    assert.deepEqual(menu.items.map((item) => item.title), ['Create', '---', 'Rename']);
+    assert.deepEqual(menuItems.map((item) => item.title), ['Create', '---', 'Rename']);
 });
 
 class NoteTreeViewBase {}

@@ -9,7 +9,11 @@ export class TreeGroup {
         public readonly id: string,
         public readonly label: string,
         public readonly icon: string | null = null,
-        public readonly filter: (file: TFile, app: App, orphanPaths: ReadonlySet<string>) => boolean = () => true,
+        public readonly filter: (
+            file: TFile,
+            app: App,
+            orphanPaths: ReadonlySet<string>,
+        ) => boolean = () => true,
         public readonly compare: (a: TFile, b: TFile) => number = SORT_OPTIONS[
             SortType.ModifiedDesc
         ].compare,
@@ -25,7 +29,6 @@ export interface GroupSet {
     vault: TreeGroup;
     custom: TreeGroup[];
 }
-
 
 function createTagGroup(
     s: CustomGroupSettings,
@@ -47,7 +50,8 @@ function createTagGroup(
 export function createGroups(
     app: App,
     settings: NoteHierarchySettings,
-    queries?: BasesQueries): GroupSet {
+    queries?: BasesQueries,
+): GroupSet {
     const { defaultSort, builtinGroups } = settings;
     return {
         shortcuts: settings.showShortcuts
@@ -76,7 +80,11 @@ export function createGroups(
             app.vault.getName(),
             'vault',
             undefined,
-            getComparator(builtinGroups.vault.sort ?? defaultSort, app, settings),
+            getComparator(
+                builtinGroups.vault.sort ?? defaultSort,
+                app,
+                settings,
+            ),
         ),
         custom: settings.customGroups
             .filter((g) => g.enabled)

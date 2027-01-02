@@ -133,7 +133,9 @@ export function matchesSearchQuery(
     query: ParsedSearchQuery,
 ): boolean {
     const lowerContent = content.toLocaleLowerCase();
-    const basename = (file.extension === 'md' ? file.basename : file.name).toLocaleLowerCase();
+    const basename = (
+        file.extension === 'md' ? file.basename : file.name
+    ).toLocaleLowerCase();
     const cache = app.metadataCache.getFileCache(file);
 
     const matchesClause = (clause: SearchClause): boolean => {
@@ -206,8 +208,9 @@ export function matchesSearchQuery(
             }
         }
     };
-    return query.clauses.every((clause) =>
-        clause.type === 'group' ||
-        (clause.excluded ? !matchesClause(clause) : matchesClause(clause)),
+    return query.clauses.every(
+        (clause) =>
+            clause.type === 'group' ||
+            (clause.excluded ? !matchesClause(clause) : matchesClause(clause)),
     );
 }

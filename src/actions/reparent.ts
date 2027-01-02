@@ -22,8 +22,10 @@ export const reparentNotesAction: ActionDef = {
 
     applies(selection: Selection) {
         return (
-            (selection.kind === UiTarget.Note && selection.note.file.extension === 'md') ||
-            (selection.kind === UiTarget.Notes && selection.notes.length > 0 &&
+            (selection.kind === UiTarget.Note &&
+                selection.note.file.extension === 'md') ||
+            (selection.kind === UiTarget.Notes &&
+                selection.notes.length > 0 &&
                 selection.notes.every((note) => note.file.extension === 'md'))
         );
     },
@@ -36,8 +38,8 @@ export const reparentNotesAction: ActionDef = {
             selection.kind === UiTarget.Notes
                 ? selection.notes
                 : selection.kind === UiTarget.Note
-                    ? [selection.note]
-                    : [];
+                  ? [selection.note]
+                  : [];
         if (!canDrop(env.parentIndex, candidates, target, false)) {
             env.ui.notice('That move would create an invalid parent link');
             return;
@@ -51,16 +53,19 @@ export const reparentNotesAction: ActionDef = {
             ) &&
             (await env.ui.confirm?.(
                 'Also move notes to parent folder?',
-                'The selected notes are currently in a different folder than their new parent. Do you want to move them to their parents\' folder?',
-                folderMovePreview(candidates.map((candidate) => candidate.file), target),
+                "The selected notes are currently in a different folder than their new parent. Do you want to move them to their parents' folder?",
+                folderMovePreview(
+                    candidates.map((candidate) => candidate.file),
+                    target,
+                ),
             ));
 
         const movedNotes =
             selection.kind === UiTarget.Notes
                 ? selection.notes
                 : selection.kind === UiTarget.Note
-                    ? [selection.note]
-                    : [];
+                  ? [selection.note]
+                  : [];
         const changes: Change[] = [];
         const success = await tryDrop(
             env.app,
@@ -70,7 +75,7 @@ export const reparentNotesAction: ActionDef = {
             env.parentKey,
             moveSelection ?? false,
             (note, parent) =>
-                env.ui.prepareParentChange?.(note, parent) ?? (() => { }),
+                env.ui.prepareParentChange?.(note, parent) ?? (() => {}),
             changes,
         );
         if (success) env.ui.onReparented?.(movedNotes, target);
@@ -88,18 +93,22 @@ export function canDrop(
     target: TFile,
     add: boolean,
 ): boolean {
-    if (target.extension !== 'md' || candidates.some((candidate) => candidate.file.extension !== 'md'))
+    if (
+        target.extension !== 'md' ||
+        candidates.some((candidate) => candidate.file.extension !== 'md')
+    )
         return false;
     for (const candidate of candidates) {
-        let note = candidate.file
-        let parent = candidate.parent
+        let note = candidate.file;
+        let parent = candidate.parent;
         if (note.path === target.path) return false;
         if (isDescendant(parentIndex, target, note)) return false;
         if (add || parent === null) {
-            let parents = (parentIndex.get(note.path) ?? [])
+            let parents = parentIndex.get(note.path) ?? [];
             if (parents.some((item) => item.path === target.path)) return false;
         }
-        if (!add && parent !== null && target.path === parent.path) return false;
+        if (!add && parent !== null && target.path === parent.path)
+            return false;
     }
     return true;
 }
@@ -119,11 +128,7 @@ export function topLevelNotes(
             !uniqueCandidates.some(
                 (other) =>
                     other.file.path !== candidate.file.path &&
-                    isDescendant(
-                        parentIndex,
-                        candidate.file,
-                        other.file,
-                    ),
+                    isDescendant(parentIndex, candidate.file, other.file),
             ),
     );
 
@@ -144,8 +149,8 @@ async function processGroup(
     completed: (() => Change)[] = [],
 ): Promise<boolean> {
     for (const candidate of candidates) {
-        const note = candidate.file
-        const parent = candidate.parent
+        const note = candidate.file;
+        const parent = candidate.parent;
         const sourcePath = note.path;
         let rollbackParentChange: (() => void) | undefined;
         try {
@@ -180,29 +185,28 @@ async function processGroup(
                     let entries: unknown[];
                     hadProperty = raw !== undefined;
                     if (raw === undefined || raw === null) entries = [];
-                    else if (Array.isArray(raw)) entries = [...(raw as unknown[])];
+                    else if (Array.isArray(raw))
+                        entries = [...(raw as unknown[])];
                     else entries = [raw];
 
                     if (!add && parent !== null) {
-                        entries = entries.filter(
-                            (entry) => {
-                                const currentParent = resolveLink(
-                                    app,
-                                    entry,
-                                    note.path,
-                                );
-                                const originalParent = resolveLink(
-                                    app,
-                                    entry,
-                                    sourcePath,
-                                );
-                                const keep =
-                                    currentParent?.path !== parent.path &&
-                                    originalParent?.path !== parent.path;
-                                if (!keep) removed.push(entry);
-                                return keep;
-                            },
-                        );
+                        entries = entries.filter((entry) => {
+                            const currentParent = resolveLink(
+                                app,
+                                entry,
+                                note.path,
+                            );
+                            const originalParent = resolveLink(
+                                app,
+                                entry,
+                                sourcePath,
+                            );
+                            const keep =
+                                currentParent?.path !== parent.path &&
+                                originalParent?.path !== parent.path;
+                            if (!keep) removed.push(entry);
+                            return keep;
+                        });
                     }
                     if (
                         !entries.some(
@@ -262,8 +266,14 @@ export async function tryDrop(
     const results = await Promise.all(
         [...candidatesByPath.values()].map((group) =>
             processGroup(
-                app, group, target, add, parentKey, moveToTargetFolder,
-                prepareParentChange, completed,
+                app,
+                group,
+                target,
+                add,
+                parentKey,
+                moveToTargetFolder,
+                prepareParentChange,
+                completed,
             ),
         ),
     );

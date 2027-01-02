@@ -10,15 +10,19 @@ export const createNoteAction: ActionDef = {
 
     applies(selection) {
         return (
-            (selection.kind === UiTarget.Group && selection.groupId === 'vault') ||
-            (selection.kind === UiTarget.Note && selection.note.file.extension === 'md')
+            (selection.kind === UiTarget.Group &&
+                selection.groupId === 'vault') ||
+            (selection.kind === UiTarget.Note &&
+                selection.note.file.extension === 'md')
         );
     },
 
     async run(selection, env) {
-        const parent = selection.kind === UiTarget.Note ? selection.note.file : null;
+        const parent =
+            selection.kind === UiTarget.Note ? selection.note.file : null;
 
-        const parentKey = selection.kind === UiTarget.Note ? env.parentKey : 'up';
+        const parentKey =
+            selection.kind === UiTarget.Note ? env.parentKey : 'up';
 
         const file = await createNote(env.app, parent, parentKey);
         env.ui.notice(noteActionNotice('Created', [file.path]));

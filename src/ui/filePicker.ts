@@ -55,7 +55,8 @@ class NotePickerModal extends FuzzySuggestModal<TFile> {
                 });
             } else {
                 const pathMatch = search(this.getItemText(file));
-                if (pathMatch) pathMatches.push({ item: file, match: pathMatch });
+                if (pathMatch)
+                    pathMatches.push({ item: file, match: pathMatch });
             }
         }
 
@@ -64,7 +65,10 @@ class NotePickerModal extends FuzzySuggestModal<TFile> {
         return [...nameMatches, ...pathMatches];
     }
 
-    renderSuggestion({ item, match }: FuzzyMatch<TFile>, el: HTMLElement): void {
+    renderSuggestion(
+        { item, match }: FuzzyMatch<TFile>,
+        el: HTMLElement,
+    ): void {
         const prefix = item.path.slice(0, -item.name.length);
         const folder = prefix.endsWith('/') ? prefix.slice(0, -1) : prefix;
         const nameEl = el.createDiv({ cls: 'note-tree-picker-name' });

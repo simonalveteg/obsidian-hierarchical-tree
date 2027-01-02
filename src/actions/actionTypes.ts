@@ -83,7 +83,8 @@ export type UiEnv = {
 export type Env = {
     app: App;
     ui: UiEnv;
-    source: ActionSource.Tree | ActionSource.CommandPalette | ActionSource.Toolbar;
+    source:
+        ActionSource.Tree | ActionSource.CommandPalette | ActionSource.Toolbar;
     parentKey: string;
     parentIndex: ParentIndex;
 };

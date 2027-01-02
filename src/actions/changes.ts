@@ -102,7 +102,9 @@ export function parentChange(
                         }
                         if (
                             removedFile &&
-                            !entries.some((entry) => resolvesTo(entry, removedFile))
+                            !entries.some((entry) =>
+                                resolvesTo(entry, removedFile),
+                            )
                         ) {
                             const original = removed.entries.find((entry) =>
                                 resolvesTo(entry, removedFile),

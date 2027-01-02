@@ -69,25 +69,40 @@ function parseDate(value: unknown): number {
     const day = Number(match[3]);
     const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
     const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-    if (month < 1 || month > 12 || day < 1 || day > days[month - 1]!) return NaN;
+    if (month < 1 || month > 12 || day < 1 || day > days[month - 1]!)
+        return NaN;
     return Date.parse(text);
 }
 
 export function getComparator(
     id: SortId,
     app: App,
-    settings: Pick<NoteHierarchySettings, 'createdDateProperty' | 'modifiedDateProperty'>,
+    settings: Pick<
+        NoteHierarchySettings,
+        'createdDateProperty' | 'modifiedDateProperty'
+    >,
 ): FileComparator {
     const isCreated = id === SortType.CreatedAsc || id === SortType.CreatedDesc;
-    const isModified = id === SortType.ModifiedAsc || id === SortType.ModifiedDesc;
-    const property = isCreated ? settings.createdDateProperty : settings.modifiedDateProperty;
+    const isModified =
+        id === SortType.ModifiedAsc || id === SortType.ModifiedDesc;
+    const property = isCreated
+        ? settings.createdDateProperty
+        : settings.modifiedDateProperty;
     if ((isCreated || isModified) && property) {
         const timestamp = (file: TFile): number => {
-            const value: unknown = app.metadataCache.getFileCache(file)?.frontmatter?.[property];
+            const value: unknown =
+                app.metadataCache.getFileCache(file)?.frontmatter?.[property];
             const date = parseDate(value);
-            return Number.isFinite(date) ? date : isCreated ? file.stat.ctime : file.stat.mtime;
+            return Number.isFinite(date)
+                ? date
+                : isCreated
+                  ? file.stat.ctime
+                  : file.stat.mtime;
         };
-        const direction = id === SortType.CreatedDesc || id === SortType.ModifiedDesc ? -1 : 1;
+        const direction =
+            id === SortType.CreatedDesc || id === SortType.ModifiedDesc
+                ? -1
+                : 1;
         return (a, b) => direction * (timestamp(a) - timestamp(b));
     }
     return SORT_OPTIONS[id].compare;

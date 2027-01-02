@@ -45,7 +45,10 @@ const ACTIONS: RegisteredAction[] = [
     { id: MenuAction.TogglePin, definition: togglePinAction },
     { id: MenuAction.ShareNote, definition: downloadZipAction },
     { id: MenuAction.CopyPath, definition: copyPathAction },
-    { id: MenuAction.ShowInSystemExplorer, definition: showInSystemExplorerAction },
+    {
+        id: MenuAction.ShowInSystemExplorer,
+        definition: showInSystemExplorerAction,
+    },
     { id: MenuAction.DeleteNote, definition: deleteNoteAction },
 ];
 
@@ -53,8 +56,8 @@ export function getAvailableActions(
     selection: Selection,
     env: Env,
 ): RegisteredAction[] {
-    return ACTIONS.filter(
-        ({ definition }) => definition.applies(selection, env),
+    return ACTIONS.filter(({ definition }) =>
+        definition.applies(selection, env),
     );
 }
 

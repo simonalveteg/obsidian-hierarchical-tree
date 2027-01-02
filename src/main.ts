@@ -7,7 +7,12 @@ import {
     type NoteHierarchySettings,
 } from './settings';
 import { NoteHierarchySettingTab } from './ui/settings';
-import { BasesQueries, EMPTY_BASE, registerNotesBasesView, removeLegacyFalseFilters } from './core/basesQueries';
+import {
+    BasesQueries,
+    EMPTY_BASE,
+    registerNotesBasesView,
+    removeLegacyFalseFilters,
+} from './core/basesQueries';
 import { connectBasesEditor } from './ui/basesEditor';
 import { actionHistory } from './core/history';
 import { ActionHistoryModal } from './ui/ActionHistoryModal';
@@ -21,26 +26,36 @@ function normalizeCustomGroups(value: unknown): CustomGroupSettings[] {
     const ids = new Set<string>();
     return groups.flatMap((item): CustomGroupSettings[] => {
         if (!isRecord(item)) return [];
-        if (typeof item.id === 'string' && item.id.trim() === 'fleeting') return [];
-        let id = typeof item.id === 'string' && item.id.trim()
-            ? item.id.trim()
-            : `custom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-        if (ids.has(id))
-            id = `${id}-${Math.random().toString(36).slice(2, 8)}`;
+        if (typeof item.id === 'string' && item.id.trim() === 'fleeting')
+            return [];
+        let id =
+            typeof item.id === 'string' && item.id.trim()
+                ? item.id.trim()
+                : `custom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+        if (ids.has(id)) id = `${id}-${Math.random().toString(36).slice(2, 8)}`;
         ids.add(id);
 
-        return [{
-            id,
-            label: typeof item.label === 'string' && item.label.trim()
-                ? item.label.trim()
-                : 'Untitled group',
-            icon: typeof item.icon === 'string' && item.icon.trim() ? item.icon.trim() : null,
-            enabled: typeof item.enabled === 'boolean' ? item.enabled : true,
-            base: typeof item.base === 'string' ? item.base : EMPTY_BASE,
-            ignoreGlobalFilters: item.ignoreGlobalFilters === true,
-            includeDescendants: item.includeDescendants === true,
-            ...(typeof item.sort === 'string' ? { sort: item.sort as CustomGroupSettings['sort'] } : {}),
-        }];
+        return [
+            {
+                id,
+                label:
+                    typeof item.label === 'string' && item.label.trim()
+                        ? item.label.trim()
+                        : 'Untitled group',
+                icon:
+                    typeof item.icon === 'string' && item.icon.trim()
+                        ? item.icon.trim()
+                        : null,
+                enabled:
+                    typeof item.enabled === 'boolean' ? item.enabled : true,
+                base: typeof item.base === 'string' ? item.base : EMPTY_BASE,
+                ignoreGlobalFilters: item.ignoreGlobalFilters === true,
+                includeDescendants: item.includeDescendants === true,
+                ...(typeof item.sort === 'string'
+                    ? { sort: item.sort as CustomGroupSettings['sort'] }
+                    : {}),
+            },
+        ];
     });
 }
 
@@ -48,12 +63,20 @@ function normalizeIconRules(value: unknown): IconRule[] {
     if (!Array.isArray(value)) return [];
     return value.flatMap((item, index): IconRule[] => {
         if (!isRecord(item)) return [];
-        return [{
-            id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `icon-rule-${index}`,
-            icon: typeof item.icon === 'string' && item.icon.trim() ? item.icon.trim() : null,
-            enabled: item.enabled !== false,
-            base: typeof item.base === 'string' ? item.base : EMPTY_BASE,
-        }];
+        return [
+            {
+                id:
+                    typeof item.id === 'string' && item.id.trim()
+                        ? item.id.trim()
+                        : `icon-rule-${index}`,
+                icon:
+                    typeof item.icon === 'string' && item.icon.trim()
+                        ? item.icon.trim()
+                        : null,
+                enabled: item.enabled !== false,
+                base: typeof item.base === 'string' ? item.base : EMPTY_BASE,
+            },
+        ];
     });
 }
 
@@ -72,37 +95,46 @@ export default class NoteHierarchy extends Plugin {
             ...DEFAULT_SETTINGS,
             ...saved,
             shortcuts: Array.isArray(saved?.shortcuts)
-                ? [...new Set(
-                      saved.shortcuts.filter(
-                          (path): path is string =>
-                              typeof path === 'string' && path.length > 0,
+                ? [
+                      ...new Set(
+                          saved.shortcuts.filter(
+                              (path): path is string =>
+                                  typeof path === 'string' && path.length > 0,
+                          ),
                       ),
-                  )]
+                  ]
                 : DEFAULT_SETTINGS.shortcuts,
             pinnedNotes: Array.isArray(saved?.pinnedNotes)
-                ? [...new Set(
-                      saved.pinnedNotes.filter(
-                          (path): path is string =>
-                              typeof path === 'string' && path.length > 0,
+                ? [
+                      ...new Set(
+                          saved.pinnedNotes.filter(
+                              (path): path is string =>
+                                  typeof path === 'string' && path.length > 0,
+                          ),
                       ),
-                  )]
+                  ]
                 : DEFAULT_SETTINGS.pinnedNotes,
             showShortcuts: saved?.showShortcuts !== false,
-            autoReveal: typeof saved?.autoReveal === 'boolean'
-                ? saved.autoReveal
-                : DEFAULT_SETTINGS.autoReveal,
-            parentKey: typeof saved?.parentKey === 'string'
-                ? saved.parentKey.trim() || DEFAULT_SETTINGS.parentKey
-                : DEFAULT_SETTINGS.parentKey,
-            iconProperty: typeof saved?.iconProperty === 'string'
-                ? saved.iconProperty.trim() || DEFAULT_SETTINGS.iconProperty
-                : DEFAULT_SETTINGS.iconProperty,
-            createdDateProperty: typeof saved?.createdDateProperty === 'string'
-                ? saved.createdDateProperty.trim()
-                : '',
-            modifiedDateProperty: typeof saved?.modifiedDateProperty === 'string'
-                ? saved.modifiedDateProperty.trim()
-                : '',
+            autoReveal:
+                typeof saved?.autoReveal === 'boolean'
+                    ? saved.autoReveal
+                    : DEFAULT_SETTINGS.autoReveal,
+            parentKey:
+                typeof saved?.parentKey === 'string'
+                    ? saved.parentKey.trim() || DEFAULT_SETTINGS.parentKey
+                    : DEFAULT_SETTINGS.parentKey,
+            iconProperty:
+                typeof saved?.iconProperty === 'string'
+                    ? saved.iconProperty.trim() || DEFAULT_SETTINGS.iconProperty
+                    : DEFAULT_SETTINGS.iconProperty,
+            createdDateProperty:
+                typeof saved?.createdDateProperty === 'string'
+                    ? saved.createdDateProperty.trim()
+                    : '',
+            modifiedDateProperty:
+                typeof saved?.modifiedDateProperty === 'string'
+                    ? saved.modifiedDateProperty.trim()
+                    : '',
             includedFolders: Array.isArray(saved?.includedFolders)
                 ? saved.includedFolders.filter(
                       (folder): folder is string => typeof folder === 'string',
@@ -150,21 +182,34 @@ export default class NoteHierarchy extends Plugin {
         }
         if (saved && saved.groupSchemaVersion !== 3) {
             if (saved.groupSchemaVersion === 2) {
-                for (const item of [...this.settings.customGroups, ...this.settings.iconRules]) {
+                for (const item of [
+                    ...this.settings.customGroups,
+                    ...this.settings.iconRules,
+                ]) {
                     try {
                         item.base = removeLegacyFalseFilters(item.base);
                     } catch (error) {
-                        console.error('Could not update a Bases filter', item.id, error);
-                        new Notice('A filter could not be updated and was left unchanged.');
+                        console.error(
+                            'Could not update a Bases filter',
+                            item.id,
+                            error,
+                        );
+                        new Notice(
+                            'A filter could not be updated and was left unchanged.',
+                        );
                     }
                 }
             } else {
-                new Notice('Group and icon filters must be rewritten using Bases syntax.');
+                new Notice(
+                    'Group and icon filters must be rewritten using bases syntax.',
+                );
             }
             await this.saveData(this.settings);
         }
 
-        this.queries = this.addChild(new BasesQueries(this.app, registerNotesBasesView(this)));
+        this.queries = this.addChild(
+            new BasesQueries(this.app, registerNotesBasesView(this)),
+        );
         this.registerMarkdownPostProcessor(connectBasesEditor, -1000);
         let active = true;
         let resolved = false;
@@ -173,11 +218,13 @@ export default class NoteHierarchy extends Plugin {
             this.queriesReady = false;
             actionHistory.clear();
         });
-        this.registerEvent(this.app.metadataCache.on('resolved', () => {
-            if (resolved) return;
-            resolved = true;
-            if (this.queriesReady) this.queries.refresh();
-        }));
+        this.registerEvent(
+            this.app.metadataCache.on('resolved', () => {
+                if (resolved) return;
+                resolved = true;
+                if (this.queriesReady) this.queries.refresh();
+            }),
+        );
 
         this.registerEvent(
             this.app.vault.on('rename', (file, oldPath) => {
@@ -188,10 +235,14 @@ export default class NoteHierarchy extends Plugin {
                         ? `${file.path}${path.slice(oldPath.length)}`
                         : path,
                 );
-                if (!next.some((path, index) => path !== previous[index])) return;
+                if (!next.some((path, index) => path !== previous[index]))
+                    return;
                 this.settings.pinnedNotes = [...new Set(next)];
                 void this.saveData(this.settings).catch((error: unknown) => {
-                    console.error('Could not save hierarchical notes pins', error);
+                    console.error(
+                        'Could not save hierarchical notes pins',
+                        error,
+                    );
                     new Notice('Could not save hierarchical notes pins');
                 });
             }),
@@ -242,19 +293,24 @@ export default class NoteHierarchy extends Plugin {
     syncQueries(): void {
         if (!this.queriesReady) return;
         this.queries.sync([
-            ...this.settings.customGroups.filter((group) => group.enabled).map((group) => ({
-                id: `group:${group.id}`,
-                base: group.base,
-            })),
-            ...this.settings.iconRules.filter((rule) => rule.enabled && rule.icon).map((rule) => ({
-                id: `icon:${rule.id}`,
-                base: rule.base,
-            })),
+            ...this.settings.customGroups
+                .filter((group) => group.enabled)
+                .map((group) => ({
+                    id: `group:${group.id}`,
+                    base: group.base,
+                })),
+            ...this.settings.iconRules
+                .filter((rule) => rule.enabled && rule.icon)
+                .map((rule) => ({
+                    id: `icon:${rule.id}`,
+                    base: rule.base,
+                })),
         ]);
     }
 
     async addStartupView() {
-        if (this.app.workspace.getLeavesOfType(VIEW_TYPE_NOTE_TREE).length > 0) return;
+        if (this.app.workspace.getLeavesOfType(VIEW_TYPE_NOTE_TREE).length > 0)
+            return;
         const leaf = this.app.workspace.getLeftLeaf(false);
         if (!leaf) throw new Error('Could not create a left sidebar leaf');
         await leaf.setViewState({

@@ -172,7 +172,10 @@ export function showMenu(
         selectedNotes.length > 1 &&
         selectedNotes.some((entry) => entry.key === node.key);
     const selection: Selection = rangeSelection
-        ? { kind: UiTarget.Notes, notes: selectedNotes.map((entry) => entry.note) }
+        ? {
+              kind: UiTarget.Notes,
+              notes: selectedNotes.map((entry) => entry.note),
+          }
         : node.kind === 'group'
           ? { kind: UiTarget.Group, groupId: node.group.id }
           : {
@@ -182,20 +185,20 @@ export function showMenu(
     const actions = getAvailableActions(selection, env);
     const addAction = ({ id, definition }: RegisteredAction) => {
         menu.addItem((item) => {
-          item.setTitle(
-              typeof definition.title === 'function'
-                  ? definition.title(selection, env)
-                  : definition.title,
-          ).setIcon(definition.icon);
-          if (definition.warning) item.setWarning(true);
-          if (definition.submenu) {
-              const submenu = (item as SubmenuItem).setSubmenu();
-              addMenuItems(submenu, definition.submenu(selection, env));
-              return;
-          }
-          item.onClick(() => {
-              void performMenuAction(id, selection, env);
-          });
+            item.setTitle(
+                typeof definition.title === 'function'
+                    ? definition.title(selection, env)
+                    : definition.title,
+            ).setIcon(definition.icon);
+            if (definition.warning) item.setWarning(true);
+            if (definition.submenu) {
+                const submenu = (item as SubmenuItem).setSubmenu();
+                addMenuItems(submenu, definition.submenu(selection, env));
+                return;
+            }
+            item.onClick(() => {
+                void performMenuAction(id, selection, env);
+            });
         });
     };
     if (
@@ -210,7 +213,9 @@ export function showMenu(
                 .setIcon('settings')
                 .onClick(() => env.ui.openGroupSettings?.(selection.groupId)),
         );
-        const renameIndex = actions.findIndex(({ id }) => id === MenuAction.Rename);
+        const renameIndex = actions.findIndex(
+            ({ id }) => id === MenuAction.Rename,
+        );
         if (renameIndex !== -1) addAction(actions.splice(renameIndex, 1)[0]!);
         if (actions.length) menu.addSeparator();
     }

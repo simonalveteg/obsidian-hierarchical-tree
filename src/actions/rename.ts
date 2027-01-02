@@ -7,6 +7,7 @@ export const renameAction: ActionDef = {
     applies: (selection, env) =>
         !!env.ui.rename &&
         (selection.kind === UiTarget.Note ||
-            (selection.kind === UiTarget.Group && selection.groupId !== 'vault')),
+            (selection.kind === UiTarget.Group &&
+                selection.groupId !== 'vault')),
     run: (selection, env) => env.ui.rename?.(selection),
 };

@@ -34,27 +34,37 @@ export function isNoteHidden(
     )
         return true;
 
-    if (includedTags.length === 0 && excludedTags.length === 0)
-        return false;
-    const normalizedIncludedTags = includedTags.map(normalizeTag).filter(Boolean);
-    const normalizedExcludedTags = excludedTags.map(normalizeTag).filter(Boolean);
-    if (normalizedIncludedTags.length === 0 && normalizedExcludedTags.length === 0)
+    if (includedTags.length === 0 && excludedTags.length === 0) return false;
+    const normalizedIncludedTags = includedTags
+        .map(normalizeTag)
+        .filter(Boolean);
+    const normalizedExcludedTags = excludedTags
+        .map(normalizeTag)
+        .filter(Boolean);
+    if (
+        normalizedIncludedTags.length === 0 &&
+        normalizedExcludedTags.length === 0
+    )
         return false;
 
     const cache = app.metadataCache.getFileCache(file);
-    const tags = (cache ? getAllTags(cache) ?? [] : [])
+    const tags = (cache ? (getAllTags(cache) ?? []) : [])
         .map(normalizeTag)
         .filter(Boolean);
     if (
         tags.some((tag) =>
-            normalizedExcludedTags.some((excluded) => matchesTag(tag, excluded)),
+            normalizedExcludedTags.some((excluded) =>
+                matchesTag(tag, excluded),
+            ),
         )
     )
         return true;
     if (
         normalizedIncludedTags.length > 0 &&
         !tags.some((tag) =>
-            normalizedIncludedTags.some((included) => matchesTag(tag, included)),
+            normalizedIncludedTags.some((included) =>
+                matchesTag(tag, included),
+            ),
         )
     )
         return true;

@@ -27,6 +27,9 @@ import { EMPTY_BASE, type BasesQueries } from '../core/basesQueries';
 import { renderBasesEditor } from './basesEditor';
 import { renderNativeBasesFilters } from './nativeBasesFilters';
 
+const CREATED_PROPERTY_PLACEHOLDER = 'created';
+const MODIFIED_PROPERTY_PLACEHOLDER = 'modified';
+
 class ValuePickerModal extends FuzzySuggestModal<string> {
     private chosen = false;
 
@@ -69,7 +72,10 @@ class ItemSettingsModal extends Modal {
     constructor(
         app: App,
         private readonly heading: string,
-        private readonly render: (container: HTMLElement, close: () => void) => () => void,
+        private readonly render: (
+            container: HTMLElement,
+            close: () => void,
+        ) => () => void,
         private readonly onFinished: () => void,
     ) {
         super(app);
@@ -93,8 +99,14 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
     private filterInputTimer: number | undefined;
     private readonly pendingFilterChanges = new Set<() => void>();
     private readonly querySubscriptions = new Set<() => void>();
-    private readonly baseEditors = new Map<string, { owner: Component; timer?: number }>();
-    private readonly countRows = new Map<'group' | 'icon', Map<string, HTMLElement>>();
+    private readonly baseEditors = new Map<
+        string,
+        { owner: Component; timer?: number }
+    >();
+    private readonly countRows = new Map<
+        'group' | 'icon',
+        Map<string, HTMLElement>
+    >();
     private countOwner: Component | null = null;
     private countTimer: number | undefined;
 
@@ -116,7 +128,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
         });
     }
 
-    display(): void {}
+    ['display'] = (): void => {};
 
     hide(): void {
         this.clearCountObservers();
@@ -141,7 +153,9 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             const schedule = () => this.scheduleCountRefresh();
             owner.register(this.plugin.queries.subscribe(schedule));
             owner.registerEvent(this.app.metadataCache.on('changed', schedule));
-            owner.registerEvent(this.app.metadataCache.on('resolved', schedule));
+            owner.registerEvent(
+                this.app.metadataCache.on('resolved', schedule),
+            );
             owner.registerEvent(this.app.vault.on('create', schedule));
             owner.registerEvent(this.app.vault.on('delete', schedule));
             owner.registerEvent(this.app.vault.on('rename', schedule));
@@ -161,30 +175,57 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
     private refreshCounts(): void {
         const groupRows = this.countRows.get('group');
         const iconRows = this.countRows.get('icon');
-        const readyGroups = this.plugin.settings.customGroups.flatMap((group) => {
-            const element = groupRows?.get(group.id);
-            if (!element) return [];
-            const state = group.enabled ? this.plugin.queries.get(`group:${group.id}`) : undefined;
-            element.hidden = !state || state.pending || !!state.error;
-            return element.hidden || !state ? [] : [{ group, element, state }];
-        });
+        const readyGroups = this.plugin.settings.customGroups.flatMap(
+            (group) => {
+                const element = groupRows?.get(group.id);
+                if (!element) return [];
+                const state = group.enabled
+                    ? this.plugin.queries.get(`group:${group.id}`)
+                    : undefined;
+                element.hidden = !state || state.pending || !!state.error;
+                return element.hidden || !state
+                    ? []
+                    : [{ group, element, state }];
+            },
+        );
         if (readyGroups.length) {
             const files = this.app.vault.getFiles();
-            const visibleFiles = readyGroups.some(({ group }) => !group.ignoreGlobalFilters)
-                ? files.filter((file) => !isNoteHidden(
-                    this.app, file,
-                    this.plugin.settings.includedFolders, this.plugin.settings.includedTags,
-                    this.plugin.settings.excludedFolders, this.plugin.settings.excludedTags,
-                ))
+            const visibleFiles = readyGroups.some(
+                ({ group }) => !group.ignoreGlobalFilters,
+            )
+                ? files.filter(
+                      (file) =>
+                          !isNoteHidden(
+                              this.app,
+                              file,
+                              this.plugin.settings.includedFolders,
+                              this.plugin.settings.includedTags,
+                              this.plugin.settings.excludedFolders,
+                              this.plugin.settings.excludedTags,
+                          ),
+                  )
                 : files;
-            const parentIndex: ParentIndex = readyGroups.some(({ group }) => group.includeDescendants)
-                ? buildParentIndex(this.app, files.filter((file) => file.extension === 'md'), this.plugin.settings.parentKey)
+            const parentIndex: ParentIndex = readyGroups.some(
+                ({ group }) => group.includeDescendants,
+            )
+                ? buildParentIndex(
+                      this.app,
+                      files.filter((file) => file.extension === 'md'),
+                      this.plugin.settings.parentKey,
+                  )
                 : new Map<string, TFile[]>();
             for (const { group, element, state } of readyGroups) {
-                const candidates = group.ignoreGlobalFilters ? files : visibleFiles;
-                const matches = candidates.filter((file) => state.paths.has(file.path));
+                const candidates = group.ignoreGlobalFilters
+                    ? files
+                    : visibleFiles;
+                const matches = candidates.filter((file) =>
+                    state.paths.has(file.path),
+                );
                 const count = groupIncludedPaths(
-                    candidates, matches, parentIndex, group.includeDescendants ?? false,
+                    candidates,
+                    matches,
+                    parentIndex,
+                    group.includeDescendants ?? false,
                 ).size;
                 element.setText(`${count} ${count === 1 ? 'file' : 'files'}`);
             }
@@ -192,11 +233,16 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
         for (const rule of this.plugin.settings.iconRules) {
             const element = iconRows?.get(rule.id);
             if (!element) continue;
-            const state = rule.enabled && rule.icon ? this.plugin.queries.get(`icon:${rule.id}`) : undefined;
+            const state =
+                rule.enabled && rule.icon
+                    ? this.plugin.queries.get(`icon:${rule.id}`)
+                    : undefined;
             element.hidden = !state || state.pending || !!state.error;
             if (!element.hidden && state) {
                 const count = state.paths.size;
-                element.setText(`${count} ${count === 1 ? 'match' : 'matches'}`);
+                element.setText(
+                    `${count} ${count === 1 ? 'match' : 'matches'}`,
+                );
             }
         }
     }
@@ -231,17 +277,25 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             const container = this.customGroupsContainer;
             if (!container) return;
             const group = groupId
-                ? Array.from(container.querySelectorAll<HTMLElement>('.note-hierarchy-custom-group'))
-                      .find((candidate) => candidate.dataset.groupId === groupId)
+                ? Array.from(
+                      container.querySelectorAll<HTMLElement>(
+                          '.note-hierarchy-custom-group',
+                      ),
+                  ).find((candidate) => candidate.dataset.groupId === groupId)
                 : null;
             const target = group ?? container;
             target.scrollIntoView({ behavior: 'smooth', block: 'center' });
             target.classList.add('note-hierarchy-settings-highlight');
             window.setTimeout(
-                () => target.classList.remove('note-hierarchy-settings-highlight'),
+                () =>
+                    target.classList.remove(
+                        'note-hierarchy-settings-highlight',
+                    ),
                 1600,
             );
-            const settings = this.plugin.settings.customGroups.find((item) => item.id === groupId);
+            const settings = this.plugin.settings.customGroups.find(
+                (item) => item.id === groupId,
+            );
             if (settings) this.openItemEditor(settings, 'group');
         }, 100);
     }
@@ -269,15 +323,22 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                 render: (setting: Setting) => {
                     setting
                         .setName('Parent property')
-                        .setDesc('Frontmatter property used to link a note to its parent.')
+                        .setDesc(
+                            'Frontmatter property used to link a note to its parent.',
+                        )
                         .addText((text) =>
                             text
                                 .setPlaceholder(DEFAULT_SETTINGS.parentKey)
-                                .setValue(this.plugin.settings.parentKey === DEFAULT_SETTINGS.parentKey
-                                    ? ''
-                                    : this.plugin.settings.parentKey)
+                                .setValue(
+                                    this.plugin.settings.parentKey ===
+                                        DEFAULT_SETTINGS.parentKey
+                                        ? ''
+                                        : this.plugin.settings.parentKey,
+                                )
                                 .onChange((value) => {
-                                    this.plugin.settings.parentKey = value.trim() || DEFAULT_SETTINGS.parentKey;
+                                    this.plugin.settings.parentKey =
+                                        value.trim() ||
+                                        DEFAULT_SETTINGS.parentKey;
                                     void this.saveAndRefresh();
                                 }),
                         );
@@ -288,15 +349,22 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                 render: (setting: Setting) => {
                     setting
                         .setName('Icon property')
-                        .setDesc('Frontmatter property used to read and save note icons.')
+                        .setDesc(
+                            'Frontmatter property used to read and save note icons.',
+                        )
                         .addText((text) =>
                             text
                                 .setPlaceholder(DEFAULT_SETTINGS.iconProperty)
-                                .setValue(this.plugin.settings.iconProperty === DEFAULT_SETTINGS.iconProperty
-                                    ? ''
-                                    : this.plugin.settings.iconProperty)
+                                .setValue(
+                                    this.plugin.settings.iconProperty ===
+                                        DEFAULT_SETTINGS.iconProperty
+                                        ? ''
+                                        : this.plugin.settings.iconProperty,
+                                )
                                 .onChange((value) => {
-                                    this.plugin.settings.iconProperty = value.trim() || DEFAULT_SETTINGS.iconProperty;
+                                    this.plugin.settings.iconProperty =
+                                        value.trim() ||
+                                        DEFAULT_SETTINGS.iconProperty;
                                     void this.saveAndRefresh();
                                 }),
                         );
@@ -307,13 +375,18 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                 render: (setting: Setting) => {
                     setting
                         .setName('Created date property')
-                        .setDesc('Frontmatter date used for sorting. Falls back to file creation time if not present in the frontmatter.')
+                        .setDesc(
+                            'Frontmatter date used for sorting. Falls back to file creation time if not present in the frontmatter.',
+                        )
                         .addText((text) =>
                             text
-                                .setPlaceholder('created')
-                                .setValue(this.plugin.settings.createdDateProperty)
+                                .setPlaceholder(CREATED_PROPERTY_PLACEHOLDER)
+                                .setValue(
+                                    this.plugin.settings.createdDateProperty,
+                                )
                                 .onChange((value) => {
-                                    this.plugin.settings.createdDateProperty = value.trim();
+                                    this.plugin.settings.createdDateProperty =
+                                        value.trim();
                                     void this.saveAndRefresh();
                                 }),
                         );
@@ -324,13 +397,18 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                 render: (setting: Setting) => {
                     setting
                         .setName('Modified date property')
-                        .setDesc('Frontmatter date used for sorting. Falls back to file modification time if not present in the frontmatter.')
+                        .setDesc(
+                            'Frontmatter date used for sorting. Falls back to file modification time if not present in the frontmatter.',
+                        )
                         .addText((text) =>
                             text
-                                .setPlaceholder('modified')
-                                .setValue(this.plugin.settings.modifiedDateProperty)
+                                .setPlaceholder(MODIFIED_PROPERTY_PLACEHOLDER)
+                                .setValue(
+                                    this.plugin.settings.modifiedDateProperty,
+                                )
                                 .onChange((value) => {
-                                    this.plugin.settings.modifiedDateProperty = value.trim();
+                                    this.plugin.settings.modifiedDateProperty =
+                                        value.trim();
                                     void this.saveAndRefresh();
                                 }),
                         );
@@ -341,7 +419,9 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                 render: (setting: Setting) => {
                     setting
                         .setName('Show shortcuts')
-                        .setDesc('Show a tree of your pinned notes above the other trees. Pinned notes are kept while it is hidden.')
+                        .setDesc(
+                            'Show a tree of your pinned notes above the other trees. Pinned notes are kept while it is hidden.',
+                        )
                         .addToggle((toggle) =>
                             toggle
                                 .setValue(this.plugin.settings.showShortcuts)
@@ -384,7 +464,9 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                         searchable: false,
                         render: (setting: Setting) => {
                             setting.settingEl.empty();
-                            setting.settingEl.addClass('note-hierarchy-custom-groups-content');
+                            setting.settingEl.addClass(
+                                'note-hierarchy-custom-groups-content',
+                            );
                             this.renderGroups(setting.settingEl);
                         },
                     },
@@ -400,7 +482,9 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                         searchable: false,
                         render: (setting: Setting) => {
                             setting.settingEl.empty();
-                            setting.settingEl.addClass('note-hierarchy-custom-groups-content');
+                            setting.settingEl.addClass(
+                                'note-hierarchy-custom-groups-content',
+                            );
                             this.renderIconRules(setting.settingEl);
                         },
                     },
@@ -412,7 +496,9 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
     private renderIconRules(container: HTMLElement): void {
         this.prepareCountRows('icon');
         const rules = this.plugin.settings.iconRules;
-        const toolbar = container.createDiv({ cls: 'note-hierarchy-custom-groups-toolbar' });
+        const toolbar = container.createDiv({
+            cls: 'note-hierarchy-custom-groups-toolbar',
+        });
         const heading = toolbar.createDiv({
             cls: 'setting-item-info note-hierarchy-custom-groups-heading',
         });
@@ -422,7 +508,11 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             text: 'Give matching notes an icon.',
         });
         toolbar
-            .createEl('button', { cls: 'mod-cta', text: 'Add rule', attr: { type: 'button' } })
+            .createEl('button', {
+                cls: 'mod-cta',
+                text: 'Add rule',
+                attr: { type: 'button' },
+            })
             .addEventListener('click', () => {
                 const rule: IconRule = {
                     id: `icon-rule-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
@@ -438,21 +528,29 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                 });
             });
 
-        const list = container.createDiv({ cls: 'note-hierarchy-custom-groups-list' });
+        const list = container.createDiv({
+            cls: 'note-hierarchy-custom-groups-list',
+        });
         if (rules.length === 0)
-            list.createDiv({ cls: 'note-hierarchy-filter-empty', text: 'No icon rules yet.' });
+            list.createDiv({
+                cls: 'note-hierarchy-filter-empty',
+                text: 'No icon rules yet.',
+            });
         rules.forEach((rule) => this.renderItemRow(list, rule, rules, 'icon'));
     }
 
     private updateDefinitions(): void {
-        const update = (this as PluginSettingTab & { update?: () => void }).update;
+        const update = (this as PluginSettingTab & { update?: () => void })
+            .update;
         update?.call(this);
     }
 
     private renderGroups(container: HTMLElement): void {
         this.prepareCountRows('group');
         this.customGroupsContainer = container;
-        const toolbar = container.createDiv({ cls: 'note-hierarchy-custom-groups-toolbar' });
+        const toolbar = container.createDiv({
+            cls: 'note-hierarchy-custom-groups-toolbar',
+        });
         const heading = toolbar.createDiv({
             cls: 'setting-item-info note-hierarchy-custom-groups-heading',
         });
@@ -470,7 +568,9 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             this.addGroup();
         });
 
-        const list = container.createDiv({ cls: 'note-hierarchy-custom-groups-list' });
+        const list = container.createDiv({
+            cls: 'note-hierarchy-custom-groups-list',
+        });
         if (this.plugin.settings.customGroups.length === 0) {
             list.createDiv({
                 cls: 'note-hierarchy-filter-empty',
@@ -479,7 +579,12 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             return;
         }
         this.plugin.settings.customGroups.forEach((group) =>
-            this.renderItemRow(list, group, this.plugin.settings.customGroups, 'group'),
+            this.renderItemRow(
+                list,
+                group,
+                this.plugin.settings.customGroups,
+                'group',
+            ),
         );
     }
 
@@ -489,7 +594,9 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
         items: T[],
         kind: 'group' | 'icon',
     ): void {
-        const row = container.createDiv({ cls: 'note-hierarchy-custom-group-row' });
+        const row = container.createDiv({
+            cls: 'note-hierarchy-custom-group-row',
+        });
         row.dataset.itemId = item.id;
         const handle = row.createEl('button', {
             cls: 'clickable-icon note-hierarchy-group-move',
@@ -502,7 +609,13 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
         });
         const move = (target: number, updateRow = true) => {
             const index = items.indexOf(item);
-            if (index < 0 || target < 0 || target >= items.length || index === target) return;
+            if (
+                index < 0 ||
+                target < 0 ||
+                target >= items.length ||
+                index === target
+            )
+                return;
             items.splice(index, 1);
             items.splice(target, 0, item);
             if (updateRow) {
@@ -520,13 +633,15 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             move(items.indexOf(item) + (event.key === 'ArrowUp' ? -1 : 1));
             handle.focus();
         });
-        let drag: {
-            pointerId: number;
-            originalIndex: number;
-            grabOffset: number;
-            height: number;
-            translation: number;
-        } | undefined;
+        let drag:
+            | {
+                  pointerId: number;
+                  originalIndex: number;
+                  grabOffset: number;
+                  height: number;
+                  translation: number;
+              }
+            | undefined;
         const preview = (target: number) => {
             let current = Array.from(container.children).indexOf(row);
             while (current < target && row.nextElementSibling) {
@@ -563,14 +678,17 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             if (event.pointerId !== drag?.pointerId) return;
             const top = event.clientY - drag.grabOffset;
             const center = top + drag.height / 2;
-            const siblings = Array.from(container.children).filter((child) => child !== row);
+            const siblings = Array.from(container.children).filter(
+                (child) => child !== row,
+            );
             const target = siblings.filter((child) => {
                 const bounds = child.getBoundingClientRect();
                 return center > bounds.top + bounds.height / 2;
             }).length;
             preview(target);
             // Moving siblings changes the row's layout position, so compensate for it.
-            const layoutTop = row.getBoundingClientRect().top - drag.translation;
+            const layoutTop =
+                row.getBoundingClientRect().top - drag.translation;
             drag.translation = top - layoutTop;
             row.style.transform = `translateY(${drag.translation}px)`;
         });
@@ -591,7 +709,10 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             type: 'checkbox',
             cls: 'note-hierarchy-group-checkbox',
             attr: {
-                'aria-label': kind === 'group' && 'label' in item ? `Enable ${item.label || 'custom group'}` : 'Enable icon rule',
+                'aria-label':
+                    kind === 'group' && 'label' in item
+                        ? `Enable ${item.label || 'custom group'}`
+                        : 'Enable icon rule',
             },
         });
         enabled.checked = item.enabled;
@@ -602,73 +723,132 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
 
         const icon = header.createSpan({
             cls: 'note-hierarchy-group-icon',
-            attr: { 'aria-label': item.icon ? `Icon: ${item.icon}` : 'No icon' },
+            attr: {
+                'aria-label': item.icon ? `Icon: ${item.icon}` : 'No icon',
+            },
         });
         setIcon(icon, item.icon ?? 'plus');
-        const details = header.createDiv({ cls: 'note-hierarchy-item-details' });
+        const details = header.createDiv({
+            cls: 'note-hierarchy-item-details',
+        });
         details.createSpan({
             cls: 'note-hierarchy-group-name',
-            text: kind === 'group' && 'label' in item ? item.label || 'Untitled' : '',
+            text:
+                kind === 'group' && 'label' in item
+                    ? item.label || 'Untitled'
+                    : '',
         });
         const count = details.createSpan({ cls: 'note-hierarchy-item-count' });
         count.hidden = true;
         this.countRows.get(kind)?.set(item.id, count);
         const edit = header.createEl('button', {
             cls: 'clickable-icon note-hierarchy-group-edit',
-            attr: { type: 'button', 'aria-label': kind === 'group' ? 'Edit group' : 'Edit icon rule' },
+            attr: {
+                type: 'button',
+                'aria-label':
+                    kind === 'group' ? 'Edit group' : 'Edit icon rule',
+            },
         });
         setIcon(edit, 'pencil');
         edit.addEventListener('click', () => this.openItemEditor(item, kind));
     }
 
-    private openItemEditor(item: CustomGroupSettings | IconRule, kind: 'group' | 'icon'): void {
-        new ItemSettingsModal(this.app, kind === 'group' ? 'Edit group' : 'Edit icon rule', (body, close) => {
-            const identity = body.createDiv({ cls: 'note-hierarchy-item-identity' });
-            const iconButton = identity.createEl('button', {
-                cls: 'note-hierarchy-group-icon-button',
-                attr: { type: 'button', 'aria-label': kind === 'group' ? 'Choose group icon' : 'Choose rule icon' },
-            });
-            setIcon(iconButton, item.icon ?? 'plus');
-            iconButton.addEventListener('click', () => IconModal.choose(this.app, item.icon, (icon) => {
-                item.icon = icon;
-                setIcon(iconButton, icon ?? 'plus');
-                void this.saveAndRefresh();
-            }));
-            const group = kind === 'group' && 'label' in item ? item : undefined;
-            if (group) {
-                const nameInput = identity.createEl('input', {
-                    type: 'text',
-                    cls: 'note-hierarchy-group-name-input',
-                    attr: { placeholder: 'Group name', 'aria-label': 'Group name' },
+    private openItemEditor(
+        item: CustomGroupSettings | IconRule,
+        kind: 'group' | 'icon',
+    ): void {
+        new ItemSettingsModal(
+            this.app,
+            kind === 'group' ? 'Edit group' : 'Edit icon rule',
+            (body, close) => {
+                const identity = body.createDiv({
+                    cls: 'note-hierarchy-item-identity',
                 });
-                nameInput.value = group.label;
-                nameInput.addEventListener('input', () => {
-                    group.label = nameInput.value;
+                const iconButton = identity.createEl('button', {
+                    cls: 'note-hierarchy-group-icon-button',
+                    attr: {
+                        type: 'button',
+                        'aria-label':
+                            kind === 'group'
+                                ? 'Choose group icon'
+                                : 'Choose rule icon',
+                    },
+                });
+                setIcon(iconButton, item.icon ?? 'plus');
+                iconButton.addEventListener('click', () =>
+                    IconModal.choose(this.app, item.icon, (icon) => {
+                        item.icon = icon;
+                        setIcon(iconButton, icon ?? 'plus');
+                        void this.saveAndRefresh();
+                    }),
+                );
+                const group =
+                    kind === 'group' && 'label' in item ? item : undefined;
+                if (group) {
+                    const nameInput = identity.createEl('input', {
+                        type: 'text',
+                        cls: 'note-hierarchy-group-name-input',
+                        attr: {
+                            placeholder: 'Group name',
+                            'aria-label': 'Group name',
+                        },
+                    });
+                    nameInput.value = group.label;
+                    nameInput.addEventListener('input', () => {
+                        group.label = nameInput.value;
+                        void this.saveAndRefresh();
+                    });
+                }
+                const cleanup = this.renderBaseEditor(
+                    body.createDiv({ cls: 'note-hierarchy-group-filter' }),
+                    item,
+                    `${kind}:${item.id}`,
+                    group,
+                );
+                if (group) this.renderGroupOptions(body, group);
+                const footer = body.createDiv({
+                    cls: 'modal-button-container',
+                });
+                const remove = footer.createEl('button', {
+                    text:
+                        kind === 'group' ? 'Delete group' : 'Delete icon rule',
+                    cls: 'mod-warning',
+                    attr: { type: 'button' },
+                });
+                remove.addEventListener('click', () => {
+                    if (group)
+                        this.plugin.settings.customGroups =
+                            this.plugin.settings.customGroups.filter(
+                                (candidate) => candidate.id !== item.id,
+                            );
+                    else
+                        this.plugin.settings.iconRules =
+                            this.plugin.settings.iconRules.filter(
+                                (candidate) => candidate.id !== item.id,
+                            );
                     void this.saveAndRefresh();
+                    close();
                 });
-            }
-            const cleanup = this.renderBaseEditor(
-                body.createDiv({ cls: 'note-hierarchy-group-filter' }),
-                item,
-                `${kind}:${item.id}`,
-                group,
-            );
-            if (group) this.renderGroupOptions(body, group);
-            const footer = body.createDiv({ cls: 'modal-button-container' });
-            const remove = footer.createEl('button', { text: kind === 'group' ? 'Delete group' : 'Delete icon rule', cls: 'mod-warning', attr: { type: 'button' } });
-            remove.addEventListener('click', () => {
-                if (group) this.plugin.settings.customGroups = this.plugin.settings.customGroups.filter((candidate) => candidate.id !== item.id);
-                else this.plugin.settings.iconRules = this.plugin.settings.iconRules.filter((candidate) => candidate.id !== item.id);
-                void this.saveAndRefresh();
-                close();
-            });
-            footer.createEl('button', { text: 'Done', cls: 'mod-cta', attr: { type: 'button' } }).addEventListener('click', close);
-            return cleanup;
-        }, () => this.updateDefinitions()).open();
+                footer
+                    .createEl('button', {
+                        text: 'Done',
+                        cls: 'mod-cta',
+                        attr: { type: 'button' },
+                    })
+                    .addEventListener('click', close);
+                return cleanup;
+            },
+            () => this.updateDefinitions(),
+        ).open();
     }
 
-    private renderGroupOptions(body: HTMLElement, group: CustomGroupSettings): void {
-        const options = body.createEl('details', { cls: 'note-hierarchy-group-advanced' });
+    private renderGroupOptions(
+        body: HTMLElement,
+        group: CustomGroupSettings,
+    ): void {
+        const options = body.createEl('details', {
+            cls: 'note-hierarchy-group-advanced',
+        });
         options.createEl('summary', { text: 'Options' });
         new Setting(options)
             .setName('Ignore global filters')
@@ -676,10 +856,12 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                 'Show notes matching this group even if the global included/excluded files settings would hide them.',
             )
             .addToggle((toggle) =>
-                toggle.setValue(group.ignoreGlobalFilters ?? false).onChange((ignore) => {
-                    group.ignoreGlobalFilters = ignore;
-                    void this.saveAndRefresh();
-                }),
+                toggle
+                    .setValue(group.ignoreGlobalFilters ?? false)
+                    .onChange((ignore) => {
+                        group.ignoreGlobalFilters = ignore;
+                        void this.saveAndRefresh();
+                    }),
             );
         new Setting(options)
             .setName('Include children of matched notes')
@@ -687,10 +869,12 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                 'Also show every note nested below a matched note, even if the child does not match the conditions.',
             )
             .addToggle((toggle) =>
-                toggle.setValue(group.includeDescendants ?? false).onChange((include) => {
-                    group.includeDescendants = include;
-                    void this.saveAndRefresh();
-                }),
+                toggle
+                    .setValue(group.includeDescendants ?? false)
+                    .onChange((include) => {
+                        group.includeDescendants = include;
+                        void this.saveAndRefresh();
+                    }),
             );
     }
 
@@ -702,8 +886,12 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
     ): () => void {
         container.classList.add('note-hierarchy-settings-bases');
         let active = true;
-        const visual = container.createDiv({ cls: 'note-hierarchy-bases-visual' });
-        const inline = container.createDiv({ cls: 'note-hierarchy-bases-inline' });
+        const visual = container.createDiv({
+            cls: 'note-hierarchy-bases-visual',
+        });
+        const inline = container.createDiv({
+            cls: 'note-hierarchy-bases-inline',
+        });
         const warning = container.createDiv({
             cls: 'note-hierarchy-filter-empty',
             attr: { 'aria-live': 'polite' },
@@ -711,10 +899,14 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
         });
         const yaml = container.createEl('details');
         yaml.hidden = true;
-        yaml.createEl('summary', { text: 'Edit Bases YAML' });
+        yaml.createEl('summary', { text: 'Edit bases YAML' });
         const editor = yaml.createEl('textarea', {
             cls: 'note-hierarchy-bases-editor',
-            attr: { 'aria-label': 'Bases filter YAML', rows: '5', spellcheck: 'false' },
+            attr: {
+                'aria-label': 'Bases filter YAML',
+                rows: '5',
+                spellcheck: 'false',
+            },
         });
         editor.value = target.base;
         const draw = () => {
@@ -731,33 +923,49 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             const current = { owner };
             this.baseEditors.set(id, current);
             const root = visual.createDiv();
-            const popup = renderBasesEditor(this.app, target.base, root, owner, (source) => {
-                if (this.baseEditors.get(id) !== current) return;
-                target.base = source;
-                editor.value = source;
-                warning.setText('');
-                this.scheduleFilterInputSave();
-            }, (message) => {
-                if (this.baseEditors.get(id) !== current) return;
-                warning.setText(message);
-            }).then(
+            const popup = renderBasesEditor(
+                this.app,
+                target.base,
+                root,
+                owner,
+                (source) => {
+                    if (this.baseEditors.get(id) !== current) return;
+                    target.base = source;
+                    editor.value = source;
+                    warning.setText('');
+                    this.scheduleFilterInputSave();
+                },
+                (message) => {
+                    if (this.baseEditors.get(id) !== current) return;
+                    warning.setText(message);
+                },
+            ).then(
                 (canSave) => ({ canSave, error: '' }),
                 (error: unknown) => ({
                     canSave: false,
-                    error: error instanceof Error ? error.message : String(error),
+                    error:
+                        error instanceof Error ? error.message : String(error),
                 }),
             );
             void (async () => {
                 const nativeOwner = owner.addChild(new Component());
                 try {
-                    await renderNativeBasesFilters(this.app, () => target.base, inline, nativeOwner, (source) => {
-                        if (this.baseEditors.get(id) !== current) return;
-                        target.base = source;
-                        editor.value = source;
-                        this.scheduleFilterInputSave();
-                    }, (message) => {
-                        if (this.baseEditors.get(id) === current) warning.setText(message);
-                    });
+                    await renderNativeBasesFilters(
+                        this.app,
+                        () => target.base,
+                        inline,
+                        nativeOwner,
+                        (source) => {
+                            if (this.baseEditors.get(id) !== current) return;
+                            target.base = source;
+                            editor.value = source;
+                            this.scheduleFilterInputSave();
+                        },
+                        (message) => {
+                            if (this.baseEditors.get(id) === current)
+                                warning.setText(message);
+                        },
+                    );
                     if (this.baseEditors.get(id) === current) {
                         visual.classList.add('is-inline');
                         warning.setText('');
@@ -766,27 +974,42 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                     owner.removeChild(nativeOwner);
                     inline.replaceChildren();
                     if (this.baseEditors.get(id) !== current) return;
-                    const message = error instanceof Error ? error.message : String(error);
+                    const message =
+                        error instanceof Error ? error.message : String(error);
                     yaml.hidden = false;
-                    warning.setText(`Inline filters are unavailable. Loading the filter popup: ${message}`);
+                    warning.setText(
+                        `Inline filters are unavailable. Loading the filter popup: ${message}`,
+                    );
                     let timer = 0;
                     const fallback = await Promise.race([
                         popup,
-                        new Promise<{ canSave: boolean; error: string }>((resolve) => {
-                            timer = window.setTimeout(() => resolve({
-                                canSave: false,
-                                error: 'The filter popup did not initialize.',
-                            }), 5000);
-                            owner.register(() => window.clearTimeout(timer));
-                        }),
+                        new Promise<{ canSave: boolean; error: string }>(
+                            (resolve) => {
+                                timer = window.setTimeout(
+                                    () =>
+                                        resolve({
+                                            canSave: false,
+                                            error: 'The filter popup did not initialize.',
+                                        }),
+                                    5000,
+                                );
+                                owner.register(() =>
+                                    window.clearTimeout(timer),
+                                );
+                            },
+                        ),
                     ]);
                     window.clearTimeout(timer);
                     if (this.baseEditors.get(id) !== current) return;
                     if (fallback.canSave) {
-                        warning.setText(`Inline filters are unavailable. Use the filter popup instead: ${message}`);
+                        warning.setText(
+                            `Inline filters are unavailable. Use the filter popup instead: ${message}`,
+                        );
                     } else {
                         visual.setAttribute('inert', '');
-                        warning.setText(`Inline filters are unavailable, and the popup cannot save edits here. Use the YAML editor instead: ${fallback.error || message}`);
+                        warning.setText(
+                            `Inline filters are unavailable, and the popup cannot save edits here. Use the YAML editor instead: ${fallback.error || message}`,
+                        );
                         yaml.open = true;
                     }
                 }
@@ -800,7 +1023,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             this.scheduleFilterInputSave();
             visual.setAttribute('inert', '');
             inline.setAttribute('inert', '');
-            warning.setText('Updating the Bases editor...');
+            warning.setText('Updating the bases editor...');
             if (!this.baseEditors.has(id)) draw();
             const current = this.baseEditors.get(id);
             if (current) {
@@ -825,13 +1048,25 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             } else if (state.pending) {
                 status.setText('Running query...');
             } else {
-                const files = this.app.vault.getFiles().filter((file) =>
-                    state.paths.has(file.path) && (!group || group.ignoreGlobalFilters ||
-                        !isNoteHidden(this.app, file,
-                            this.plugin.settings.includedFolders, this.plugin.settings.includedTags,
-                            this.plugin.settings.excludedFolders, this.plugin.settings.excludedTags)),
+                const files = this.app.vault
+                    .getFiles()
+                    .filter(
+                        (file) =>
+                            state.paths.has(file.path) &&
+                            (!group ||
+                                group.ignoreGlobalFilters ||
+                                !isNoteHidden(
+                                    this.app,
+                                    file,
+                                    this.plugin.settings.includedFolders,
+                                    this.plugin.settings.includedTags,
+                                    this.plugin.settings.excludedFolders,
+                                    this.plugin.settings.excludedTags,
+                                )),
+                    );
+                status.setText(
+                    `${files.length} direct ${files.length === 1 ? 'match' : 'matches'}`,
                 );
-                status.setText(`${files.length} direct ${files.length === 1 ? 'match' : 'matches'}`);
             }
         };
         const stop = this.plugin.queries.subscribe(update);
@@ -868,7 +1103,9 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                     .onClick(() => this.addFolder(folderKey)),
             )
             .addButton((button) =>
-                button.setButtonText('Add tag').onClick(() => this.addTag(tagKey)),
+                button
+                    .setButtonText('Add tag')
+                    .onClick(() => this.addTag(tagKey)),
             );
         setting.settingEl.addClass('note-hierarchy-exclusion-setting');
 
@@ -891,7 +1128,9 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             attr: { 'aria-label': `${title} selected` },
         });
         for (const { value, key, icon } of values) {
-            const item = list.createDiv({ cls: 'note-hierarchy-exclusion-item' });
+            const item = list.createDiv({
+                cls: 'note-hierarchy-exclusion-item',
+            });
             const typeIcon = item.createSpan({
                 cls: 'note-hierarchy-exclusion-icon',
                 attr: { 'aria-hidden': 'true' },
@@ -909,8 +1148,9 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                 },
             });
             setIcon(remove, 'x');
-            remove.addEventListener('click', () =>
-                void this.removeValue(key, value),
+            remove.addEventListener(
+                'click',
+                () => void this.removeValue(key, value),
             );
         }
     }
@@ -921,10 +1161,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             .filter((file): file is TFolder => file instanceof TFolder)
             .map((folder) => folder.path)
             .filter(Boolean)
-            .filter(
-                (folder) =>
-                        !this.plugin.settings[key].includes(folder),
-            )
+            .filter((folder) => !this.plugin.settings[key].includes(folder))
             .sort((left, right) => left.localeCompare(right));
         new ValuePickerModal(
             this.app,
@@ -943,7 +1180,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
         const tags = new Set<string>();
         for (const file of this.app.vault.getMarkdownFiles()) {
             const cache = this.app.metadataCache.getFileCache(file);
-            for (const tag of cache ? getAllTags(cache) ?? [] : [])
+            for (const tag of cache ? (getAllTags(cache) ?? []) : [])
                 tags.add(tag);
         }
         const values = [...tags]
@@ -963,7 +1200,11 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
     }
 
     private async removeValue(
-        key: 'includedFolders' | 'includedTags' | 'excludedFolders' | 'excludedTags',
+        key:
+            | 'includedFolders'
+            | 'includedTags'
+            | 'excludedFolders'
+            | 'excludedTags',
         value: string,
     ): Promise<void> {
         this.plugin.settings[key] = this.plugin.settings[key].filter(
@@ -990,18 +1231,25 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
     private async saveAndRefresh(): Promise<boolean> {
         this.scheduleCountRefresh();
         const snapshot = structuredClone(this.plugin.settings);
-        const save = this.saveQueue.then(() => this.plugin.saveData(snapshot)).then(
-            () => true,
-            (error: unknown) => {
-                console.error('Could not save hierarchical notes settings', error);
-                new Notice('Could not save hierarchical notes settings');
-                return false;
-            },
-        );
+        const save = this.saveQueue
+            .then(() => this.plugin.saveData(snapshot))
+            .then(
+                () => true,
+                (error: unknown) => {
+                    console.error(
+                        'Could not save hierarchical notes settings',
+                        error,
+                    );
+                    new Notice('Could not save hierarchical notes settings');
+                    return false;
+                },
+            );
         this.saveQueue = save.then(() => undefined);
-        if (!await save) return false;
+        if (!(await save)) return false;
         this.plugin.syncQueries();
-        for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_NOTE_TREE))
+        for (const leaf of this.app.workspace.getLeavesOfType(
+            VIEW_TYPE_NOTE_TREE,
+        ))
             if (leaf.view instanceof NoteTreeView)
                 leaf.view.refreshFromSettings();
         return true;

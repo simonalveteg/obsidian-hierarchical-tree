@@ -4,7 +4,12 @@ import { describeNotes } from './notices';
 import { moveChange } from './changes';
 import type { Change } from '../core/history';
 import { recordAction } from '../ui/actionNotice';
-import { UiSection, UiTarget, type ActionDef, type Selection } from './actionTypes';
+import {
+    UiSection,
+    UiTarget,
+    type ActionDef,
+    type Selection,
+} from './actionTypes';
 import { DescendantSelectionModal } from '../ui/DescendantSelectionModal';
 import { SelectionOperation } from '../ui/selectionOperation';
 import { pickFolder } from '../ui/folderPicker';
@@ -44,7 +49,9 @@ export const assignFolderAction: ActionDef = {
                     destination.path,
                 );
                 if (existing && existing.path !== destination.file.path) {
-                    env.ui.notice(`A note already exists at ${destination.path}`);
+                    env.ui.notice(
+                        `A note already exists at ${destination.path}`,
+                    );
                     return;
                 }
             }

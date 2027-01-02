@@ -171,7 +171,8 @@ export class TreeStore {
         const destination = matches[0];
         if (!destination) return;
         if (this.autoReveal) {
-            if (this.searchResults) this.searchCollapsed.delete(destination.key);
+            if (this.searchResults)
+                this.searchCollapsed.delete(destination.key);
             else this.expanded.add(destination.key);
         }
         this.selectMovedNote(`${destination.key}/${file.path}`, {
@@ -375,7 +376,9 @@ export class TreeStore {
         const searchMatches = searchKeys
             ? matches.filter(({ node }) => searchKeys.has(node.key))
             : [];
-        const selectableMatches = searchMatches.length ? searchMatches : matches;
+        const selectableMatches = searchMatches.length
+            ? searchMatches
+            : matches;
         const pending = this.pendingMovedSelection;
         const pendingMatch =
             pending && matches.find((match) => match.node.key === pending.key);

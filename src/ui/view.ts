@@ -32,10 +32,7 @@ import {
 import { IconModal } from './IconModal';
 import { pickNote } from './filePicker';
 import { confirmModal } from './ConfirmModal';
-import {
-    copyNotePath,
-    showInSystemExplorer,
-} from '../actions/noteActions';
+import { copyNotePath, showInSystemExplorer } from '../actions/noteActions';
 import { describeNotes } from '../actions/notices';
 import type { Change } from '../core/history';
 import { recordAction } from './actionNotice';
@@ -154,10 +151,8 @@ export class NoteTreeView extends ItemView {
     }
 
     private groupSettings(id: string): { sort?: SortId } | undefined {
-        if (id === 'shortcuts')
-            return this.settings.builtinGroups.shortcuts;
-        if (id === 'vault')
-            return this.settings.builtinGroups.vault;
+        if (id === 'shortcuts') return this.settings.builtinGroups.shortcuts;
+        if (id === 'vault') return this.settings.builtinGroups.vault;
         return this.settings.customGroups.find((g) => g.id === id);
     }
 
@@ -171,14 +166,12 @@ export class NoteTreeView extends ItemView {
     private readonly sortControls: SortControls = {
         getDefault: () => this.settings.defaultSort,
         targets: () =>
-            this.treeGroups().map(
-                (g) => ({
-                    id: g.id,
-                    label: g.label,
-                    icon: g.icon,
-                    current: this.groupSettings(g.id)?.sort,
-                }),
-            ),
+            this.treeGroups().map((g) => ({
+                id: g.id,
+                label: g.label,
+                icon: g.icon,
+                current: this.groupSettings(g.id)?.sort,
+            })),
         setDefault: (id) => {
             this.settings.defaultSort = id;
             this.applySortChange();
@@ -198,10 +191,12 @@ export class NoteTreeView extends ItemView {
     async onOpen() {
         this.store.autoReveal = this.settings.autoReveal;
         this.contentEl.empty();
-        this.register(this.queries.subscribe(() => {
-            this.refreshTrees();
-            this.scheduleSearch();
-        }));
+        this.register(
+            this.queries.subscribe(() => {
+                this.refreshTrees();
+                this.scheduleSearch();
+            }),
+        );
         this.trackActiveFile(this.app.workspace.getActiveFile());
         this.store.selectedPath =
             this.app.workspace.getActiveFile()?.path ?? null;
@@ -251,7 +246,14 @@ export class NoteTreeView extends ItemView {
                                 : [];
                         },
                         confirm: (title, message, preview) =>
-                            confirmModal(this.app, title, message, undefined, undefined, preview),
+                            confirmModal(
+                                this.app,
+                                title,
+                                message,
+                                undefined,
+                                undefined,
+                                preview,
+                            ),
                         copyPath: (file, format) =>
                             copyNotePath(
                                 file,
@@ -260,10 +262,14 @@ export class NoteTreeView extends ItemView {
                                 (message) => new Notice(message),
                             ),
                         showInSystemExplorer: (file) =>
-                            showInSystemExplorer(file, this.app, (message) =>
-                                new Notice(message),
+                            showInSystemExplorer(
+                                file,
+                                this.app,
+                                (message) => new Notice(message),
                             ),
-                        rename: () => { this.store.renamingKey = node.key; },
+                        rename: () => {
+                            this.store.renamingKey = node.key;
+                        },
                         pickFiles: async () => {
                             const file = await pickNote(this.app);
                             return file ? [file] : [];
@@ -275,11 +281,13 @@ export class NoteTreeView extends ItemView {
                             if (
                                 node.kind !== 'file' ||
                                 !notes.some((note) => note.file === node.file)
-                            ) return;
+                            )
+                                return;
                             if (
                                 this.store.selectedKey !== node.key &&
                                 this.store.selectedPath !== node.file.path
-                            ) return;
+                            )
+                                return;
                             this.store.selectReparentedNote(
                                 node.file,
                                 target,
@@ -342,7 +350,11 @@ export class NoteTreeView extends ItemView {
                     return true;
                 } catch (error) {
                     console.error('Renaming failed', error);
-                    new Notice(error instanceof Error ? error.message : 'Could not rename');
+                    new Notice(
+                        error instanceof Error
+                            ? error.message
+                            : 'Could not rename',
+                    );
                     return false;
                 }
             },
@@ -358,10 +370,10 @@ export class NoteTreeView extends ItemView {
                 const targetFolder = target.parent?.path ?? '';
                 const moveCandidates = add
                     ? candidates.filter(
-                        (candidate) =>
-                            (this.parentIndex.get(candidate.file.path)
-                                ?.length ?? 0) === 0,
-                    )
+                          (candidate) =>
+                              (this.parentIndex.get(candidate.file.path)
+                                  ?.length ?? 0) === 0,
+                      )
                     : candidates;
                 const hasNotesOutsideTargetFolder = moveCandidates.some(
                     (candidate) =>
@@ -373,21 +385,26 @@ export class NoteTreeView extends ItemView {
                     (await confirmModal(
                         this.app,
                         'Also move notes to parent folder?',
-                        'The selected notes are currently in a different folder than their new parent. Do you want to move them to their parents\' folder?',
+                        "The selected notes are currently in a different folder than their new parent. Do you want to move them to their parents' folder?",
                         undefined,
                         undefined,
-                        folderMovePreview(moveCandidates.map((candidate) => candidate.file), target),
+                        folderMovePreview(
+                            moveCandidates.map((candidate) => candidate.file),
+                            target,
+                        ),
                     ));
                 const moveFiles =
                     moveSelection instanceof Set
                         ? moveSelection
                         : moveSelection
-                            ? add
-                                ? new Set(
-                                    moveCandidates.map((note) => note.file.path),
+                          ? add
+                              ? new Set(
+                                    moveCandidates.map(
+                                        (note) => note.file.path,
+                                    ),
                                 )
-                                : true
-                            : false;
+                              : true
+                          : false;
                 const changes: Change[] = [];
                 return tryDrop(
                     this.app,
@@ -454,7 +471,8 @@ export class NoteTreeView extends ItemView {
                 );
                 if (
                     nextPaths.some(
-                        (path, index) => path !== this.settings.shortcuts[index],
+                        (path, index) =>
+                            path !== this.settings.shortcuts[index],
                     )
                 ) {
                     this.settings.shortcuts = nextPaths;
@@ -463,7 +481,9 @@ export class NoteTreeView extends ItemView {
                             'Could not save hierarchical notes shortcuts',
                             error,
                         );
-                        new Notice('Could not save hierarchical notes shortcuts');
+                        new Notice(
+                            'Could not save hierarchical notes shortcuts',
+                        );
                     });
                 }
                 this.rebuild();
@@ -514,10 +534,14 @@ export class NoteTreeView extends ItemView {
             return;
         }
         const groupId = node.group.id;
-        if (groupId === 'vault') throw new Error('The vault group cannot be renamed');
-        const settings = groupId === 'shortcuts'
-            ? this.settings.builtinGroups.shortcuts
-            : this.settings.customGroups.find((candidate) => candidate.id === groupId);
+        if (groupId === 'vault')
+            throw new Error('The vault group cannot be renamed');
+        const settings =
+            groupId === 'shortcuts'
+                ? this.settings.builtinGroups.shortcuts
+                : this.settings.customGroups.find(
+                      (candidate) => candidate.id === groupId,
+                  );
         if (!settings) throw new Error('Group is no longer available');
         const previous = settings.label;
         settings.label = name;
@@ -528,7 +552,9 @@ export class NoteTreeView extends ItemView {
             throw error;
         }
         const views = new Set<NoteTreeView>([this]);
-        for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_NOTE_TREE))
+        for (const leaf of this.app.workspace.getLeavesOfType(
+            VIEW_TYPE_NOTE_TREE,
+        ))
             if (leaf.view instanceof NoteTreeView) views.add(leaf.view);
         for (const view of views) view.refreshFromSettings();
     }
@@ -578,10 +604,12 @@ export class NoteTreeView extends ItemView {
             this.activeFile?.path !== note.path ||
             !this.activeParentSnapshotReady
         )
-            return () => { };
+            return () => {};
 
         const previousPaths = this.activeParentPaths;
-        const expectedPaths = [...new Set([...previousPaths, parent.path])].sort();
+        const expectedPaths = [
+            ...new Set([...previousPaths, parent.path]),
+        ].sort();
         this.activeParentPaths = expectedPaths;
         return () => {
             if (
@@ -686,7 +714,8 @@ export class NoteTreeView extends ItemView {
         const files = this.app.vault.getMarkdownFiles();
         const additionalPaths = new Set(this.settings.shortcuts);
         for (const group of this.groups.custom) {
-            for (const path of this.queries.get(`group:${group.id}`)?.paths ?? [])
+            for (const path of this.queries.get(`group:${group.id}`)?.paths ??
+                [])
                 additionalPaths.add(path);
         }
         const additionalFiles: TFile[] = [];
@@ -706,7 +735,11 @@ export class NoteTreeView extends ItemView {
             allFiles.map((file) => [
                 file.path,
                 frontmatterIcon(this.app, file, this.settings.iconProperty) ??
-                resolveRuleIcon(file, this.settings.iconRules, this.queries),
+                    resolveRuleIcon(
+                        file,
+                        this.settings.iconRules,
+                        this.queries,
+                    ),
             ]),
         );
         this.signatures = new Map(
@@ -767,10 +800,13 @@ export class NoteTreeView extends ItemView {
             key === 'shortcuts'
                 ? add
                     ? [`Added ${notes} to shortcuts`, 'Added to shortcuts']
-                    : [`Removed ${notes} from shortcuts`, 'Removed from shortcuts']
+                    : [
+                          `Removed ${notes} from shortcuts`,
+                          'Removed from shortcuts',
+                      ]
                 : add
-                    ? [`Pinned ${notes}`, 'Pinned']
-                    : [`Unpinned ${notes}`, 'Unpinned'];
+                  ? [`Pinned ${notes}`, 'Pinned']
+                  : [`Unpinned ${notes}`, 'Unpinned'];
         recordAction(
             this.app,
             title,
@@ -807,7 +843,9 @@ export class NoteTreeView extends ItemView {
     // A revert can outlive the view that performed the action.
     private refreshOpenViews() {
         const views = new Set<NoteTreeView>([this]);
-        for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_NOTE_TREE))
+        for (const leaf of this.app.workspace.getLeavesOfType(
+            VIEW_TYPE_NOTE_TREE,
+        ))
             if (leaf.view instanceof NoteTreeView) views.add(leaf.view);
         for (const view of views) {
             if (!view.reactRoot) continue;
@@ -870,10 +908,11 @@ export class NoteTreeView extends ItemView {
             ),
         );
         const roots = parsedQuery
-            ? this.store.roots.filter((root) =>
-                root.kind === 'group' &&
-                matchesSearchGroup(parsedQuery, root.group, groupIds),
-            )
+            ? this.store.roots.filter(
+                  (root) =>
+                      root.kind === 'group' &&
+                      matchesSearchGroup(parsedQuery, root.group, groupIds),
+              )
             : this.store.roots;
         const files = [
             ...new Map(
@@ -888,7 +927,9 @@ export class NoteTreeView extends ItemView {
             while (requestId === this.searchRequestId) {
                 const file = files[nextIndex++];
                 if (!file) return;
-                const basename = (file.extension === 'md' ? file.basename : file.name).toLocaleLowerCase();
+                const basename = (
+                    file.extension === 'md' ? file.basename : file.name
+                ).toLocaleLowerCase();
                 if (!parsedQuery) {
                     const titleIndex = basename.indexOf(query);
                     if (titleIndex >= 0) {

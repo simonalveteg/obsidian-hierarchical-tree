@@ -15,7 +15,6 @@ Still, folders are not entirely useless. Therefore, Hierarchical Notes gives you
 - Advanced search
 - Add icons to notes with icon rules, or set one per note
 - Easily export notes and their attachments to a zip file
-- Rename notes and groups inline from their right-click menus (except the vault group)
 
 
 ## Set a parent

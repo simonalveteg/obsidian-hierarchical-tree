@@ -3,8 +3,7 @@ const MAX_ENTRIES = 100;
 
 // Values are highlighted in the history; `old` marks the one that was replaced.
 export type Description = (
-    | string
-    | { value: string; old?: boolean; icon?: boolean }
+    string | { value: string; old?: boolean; icon?: boolean }
 )[];
 
 export interface Change {
@@ -64,7 +63,11 @@ export class ActionHistory {
                     await change.revert([...change.paths]);
                     change.reverted = true;
                 } catch (error) {
-                    console.error('Reverting a change failed', change.paths, error);
+                    console.error(
+                        'Reverting a change failed',
+                        change.paths,
+                        error,
+                    );
                     const reason =
                         error instanceof Error ? error.message : String(error);
                     errors.push(`${change.paths[0]}: ${reason}`);

@@ -23,7 +23,9 @@ export type TreeNode =
 export function nodeLabel(node: TreeNode): string {
     return node.kind === 'group'
         ? node.group.label
-        : node.file.extension === 'md' ? node.file.basename : node.file.name;
+        : node.file.extension === 'md'
+          ? node.file.basename
+          : node.file.name;
 }
 
 export function nodeFile(node: TreeNode): TFile | null {
@@ -111,7 +113,9 @@ function buildShortcutsRoot(
     pinnedPaths: ReadonlySet<string>,
 ): TreeNode {
     const filesByPath = new Map(allFiles.map((file) => [file.path, file]));
-    const roots = new Set(shortcutPaths.filter((path) => filesByPath.has(path)));
+    const roots = new Set(
+        shortcutPaths.filter((path) => filesByPath.has(path)),
+    );
     const childrenByParent = new Map<string, string[]>();
     for (const file of allFiles) {
         for (const parent of parentIndex.get(file.path) ?? []) {
@@ -168,7 +172,9 @@ export function buildRoots(
             buildShortcutsRoot(
                 shortcuts,
                 groups.shortcutPaths,
-                additionalFiles ? [...allFiles, ...additionalFiles.all] : allFiles,
+                additionalFiles
+                    ? [...allFiles, ...additionalFiles.all]
+                    : allFiles,
                 parentIndex,
                 icons,
                 pinnedPaths,
@@ -183,16 +189,22 @@ export function buildRoots(
         icons,
         pinnedPaths,
     );
-    const visibleOrphanPaths = new Set(main.orphans.map((node) => nodeFile(node)!.path));
-    const allOrphanPaths = allFiles === files
-        ? visibleOrphanPaths
-        : allOrphanPathsOverride ?? findOrphanPaths(allFiles, parentIndex);
+    const visibleOrphanPaths = new Set(
+        main.orphans.map((node) => nodeFile(node)!.path),
+    );
+    const allOrphanPaths =
+        allFiles === files
+            ? visibleOrphanPaths
+            : (allOrphanPathsOverride ??
+              findOrphanPaths(allFiles, parentIndex));
 
     const vaultNodes = main.nodes.sort((a, b) => {
         const left = nodeFile(a)!;
         const right = nodeFile(b)!;
-        return Number(pinnedPaths.has(right.path)) - Number(pinnedPaths.has(left.path)) ||
-            vault.compare(left, right);
+        return (
+            Number(pinnedPaths.has(right.path)) -
+                Number(pinnedPaths.has(left.path)) || vault.compare(left, right)
+        );
     });
     if (vaultNodes.length)
         roots.push({
@@ -206,8 +218,12 @@ export function buildRoots(
         const groupFiles = group.ignoreGlobalFilters
             ? [...allFiles, ...(additionalFiles?.all ?? [])]
             : [...files, ...(additionalFiles?.visible ?? [])];
-        const orphanPaths = group.ignoreGlobalFilters ? allOrphanPaths : visibleOrphanPaths;
-        const matchingFiles = groupFiles.filter((file) => group.filter(file, app, orphanPaths));
+        const orphanPaths = group.ignoreGlobalFilters
+            ? allOrphanPaths
+            : visibleOrphanPaths;
+        const matchingFiles = groupFiles.filter((file) =>
+            group.filter(file, app, orphanPaths),
+        );
         const includedPaths = groupIncludedPaths(
             groupFiles,
             matchingFiles,

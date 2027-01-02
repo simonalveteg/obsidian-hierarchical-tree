@@ -9,9 +9,14 @@ export class ProgressNotice {
     private done = 0;
     private lastYield = performance.now();
 
-    constructor(label: string, private readonly total: number) {
+    constructor(
+        label: string,
+        private readonly total: number,
+    ) {
         const fragment = createFragment();
-        const wrapper = fragment.createDiv({ cls: 'note-tree-progress-notice' });
+        const wrapper = fragment.createDiv({
+            cls: 'note-tree-progress-notice',
+        });
         this.labelEl = wrapper.createDiv({ text: label });
         this.bar = wrapper.createEl('progress');
         this.bar.max = Math.max(total, 1);
