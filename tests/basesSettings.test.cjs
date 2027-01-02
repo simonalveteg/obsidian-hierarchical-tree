@@ -32,9 +32,16 @@ const bundle = esbuild.buildSync({
 });
 const stub = {
     Component: class {
-        addChild(child) { return child; }
-        removeChild() {}
-        register() {}
+        constructor() { this.cleanups = []; this.children = new Set(); }
+        addChild(child) { this.children.add(child); return child; }
+        removeChild(child) { this.children.delete(child); child.unload(); }
+        register(cleanup) { this.cleanups.push(cleanup); }
+        registerEvent(event) { this.register(() => event.off()); }
+        unload() {
+            for (const child of this.children) child.unload();
+            this.children.clear();
+            for (const cleanup of this.cleanups.splice(0)) cleanup();
+        }
     },
     PluginSettingTab: class { constructor(app) { this.app = app; } hide() {} },
     Modal: class {
@@ -54,8 +61,29 @@ const stub = {
             return this;
         }
     },
+    getLinkpath(link) { return link; },
     setIcon() {},
 };
+function events() {
+    const listeners = new Map();
+    return {
+        on(name, callback) {
+            if (!listeners.has(name)) listeners.set(name, new Set());
+            listeners.get(name).add(callback);
+            return { off: () => listeners.get(name).delete(callback) };
+        },
+        emit(name, ...args) {
+            for (const callback of listeners.get(name) ?? []) callback(...args);
+        },
+        count() { return Array.from(listeners.values()).reduce((sum, set) => sum + set.size, 0); },
+    };
+}
+function componentMethods() {
+    return {
+        addChild(child) { return child; },
+        removeChild(child) { child.unload(); },
+    };
+}
 const visualEditors = [];
 let allowVisualSaving = true;
 let failNative = false;
@@ -145,7 +173,8 @@ test('group and icon popups persist filters and release their editors on close',
     ]);
     const files = [{ path: 'a.md', parent: { path: '' } }];
     const app = {
-        vault: { getMarkdownFiles: () => files },
+        vault: { ...events(), getMarkdownFiles: () => files },
+        metadataCache: { ...events(), getFileCache: () => null },
         workspace: { getLeavesOfType: () => [] },
     };
     const settings = {
@@ -158,8 +187,7 @@ test('group and icon popups persist filters and release their editors on close',
     const plugin = {
         settings,
         register() {},
-        addChild(child) { return child; },
-        removeChild() {},
+        ...componentMethods(),
         async saveData(data) { saved = structuredClone(data); },
         syncQueries() { syncs++; for (const listener of listeners) listener(); },
         queries: {
@@ -195,7 +223,7 @@ test('group and icon popups persist filters and release their editors on close',
     groupEditor.value = 'filters: \'file.hasTag("work")\'';
     groupEditor.dispatchEvent(new window.Event('input'));
     modal.querySelector('.mod-cta').click();
-    assert.equal(listeners.size, 0);
+    assert.equal(listeners.size, 1);
     container.querySelectorAll('.note-hierarchy-group-edit')[1].click();
     await new Promise((resolve) => window.setTimeout(resolve, 5));
     modal = document.body.lastElementChild;
@@ -213,7 +241,7 @@ test('group and icon popups persist filters and release their editors on close',
     assert.equal(saved.iconRules[0].base, iconEditor.value);
     assert.ok(syncs >= 1);
     modal.querySelector('.mod-cta').click();
-    assert.equal(listeners.size, 0);
+    assert.equal(listeners.size, 1);
     allowVisualSaving = false;
     failNative = true;
     container.querySelector('.note-hierarchy-group-edit').click();
@@ -255,8 +283,9 @@ test('group and icon popups persist filters and release their editors on close',
     await tab.saveQueue;
     assert.equal(settings.iconRules.length, 0);
     assert.equal(saved.iconRules.length, 0);
-    assert.equal(listeners.size, 0);
+    assert.equal(listeners.size, 1);
     tab.hide();
+    assert.equal(listeners.size, 0);
     container.remove();
 });
 
@@ -267,9 +296,14 @@ test('group and icon handles reorder independently by keyboard and pointer', asy
     };
     const saved = [];
     const plugin = {
-        settings, register() {}, async saveData(data) { saved.push(data); }, syncQueries() {},
+        settings, register() {}, ...componentMethods(),
+        queries: { get() {}, subscribe() { return () => {}; } },
+        async saveData(data) { saved.push(data); }, syncQueries() {},
     };
-    const app = { workspace: { getLeavesOfType: () => [] } };
+    const app = {
+        workspace: { getLeavesOfType: () => [] },
+        vault: events(), metadataCache: events(),
+    };
     const tab = new compiled.exports.NoteHierarchySettingTab(app, plugin, 'test');
     const container = document.createElement('div');
     document.body.append(container);
@@ -317,5 +351,121 @@ test('group and icon handles reorder independently by keyboard and pointer', asy
     await tab.saveQueue;
     assert.deepEqual(saved.at(-1).iconRules.map((item) => item.id), ['y', 'x']);
     assert.deepEqual(saved.at(-1).customGroups.map((item) => item.id), ['b', 'a', 'c']);
+    tab.hide();
     container.remove();
+});
+
+test('list counts follow group membership and rule queries and release observers', async () => {
+    const files = ['a', 'b', 'child', 'grandchild', 'hidden', 'hiddenChild'].map((name) => ({
+        path: `${name}.md`, extension: 'md',
+        parent: { path: name.startsWith('hidden') ? 'private' : '' },
+    }));
+    const byPath = new Map(files.map((file) => [file.path, file]));
+    const parents = new Map([
+        ['child.md', ['a.md', 'b.md']],
+        ['grandchild.md', ['child.md']],
+        ['hiddenChild.md', ['hidden.md']],
+    ]);
+    const metadataCache = {
+        ...events(),
+        getFileCache(file) {
+            return { frontmatterLinks: (parents.get(file.path) ?? []).map((link) => ({ key: 'up', link })) };
+        },
+        getFirstLinkpathDest(link) { return byPath.get(link); },
+    };
+    const vault = { ...events(), getMarkdownFiles: () => files };
+    const app = { vault, metadataCache, workspace: { getLeavesOfType: () => [] } };
+    const settings = {
+        parentKey: 'up',
+        customGroups: [
+            { id: 'group', label: 'Group', icon: null, enabled: true, base: '', includeDescendants: true },
+            { id: 'all', label: 'All', icon: null, enabled: true, base: '', includeDescendants: true, ignoreGlobalFilters: true },
+        ],
+        iconRules: [{ id: 'rule', icon: 'star', enabled: true, base: '' }],
+        includedFolders: [], includedTags: [], excludedFolders: ['private'], excludedTags: [],
+    };
+    const listeners = new Set();
+    const states = new Map([
+        ['group:group', { paths: new Set(['a.md', 'b.md', 'hidden.md']), error: null, pending: false }],
+        ['group:all', { paths: new Set(['a.md', 'b.md', 'hidden.md']), error: null, pending: false }],
+        ['icon:rule', { paths: new Set(['a.md', 'hidden.md']), error: null, pending: false }],
+    ]);
+    const notify = () => { for (const listener of listeners) listener(); };
+    const plugin = {
+        settings, register() {}, ...componentMethods(), async saveData() {}, syncQueries: notify,
+        queries: {
+            get: (id) => states.get(id),
+            subscribe(callback) { listeners.add(callback); return () => listeners.delete(callback); },
+        },
+    };
+    const tab = new compiled.exports.NoteHierarchySettingTab(app, plugin, 'test');
+    const container = document.createElement('div');
+    document.body.append(container);
+    tab.renderGroups(container);
+    tab.renderIconRules(container);
+    const wait = () => new Promise((resolve) => window.setTimeout(resolve, 70));
+    const count = (id) => container.querySelector(`[data-item-id="${id}"] .note-hierarchy-item-count`);
+    await wait();
+    assert.equal(count('group').textContent, '4 notes');
+    assert.equal(count('all').textContent, '6 notes');
+    assert.equal(count('rule').textContent, '2 matches');
+    assert.equal(count('group').hidden, false);
+    assert.equal(listeners.size, 1);
+    assert.equal(metadataCache.count(), 2);
+    assert.equal(vault.count(), 3);
+
+    settings.customGroups[0].includeDescendants = false;
+    notify();
+    await wait();
+    assert.equal(count('group').textContent, '2 notes');
+    settings.customGroups[0].includeDescendants = true;
+    parents.set('child.md', []);
+    metadataCache.emit('changed');
+    await wait();
+    assert.equal(count('group').textContent, '2 notes');
+    assert.equal(count('all').textContent, '4 notes');
+
+    files.splice(files.findIndex((file) => file.path === 'hiddenChild.md'), 1);
+    vault.emit('delete');
+    await wait();
+    assert.equal(count('all').textContent, '3 notes');
+
+    states.set('group:group', { paths: new Set(), error: null, pending: false });
+    states.set('icon:rule', { paths: new Set(), error: null, pending: false });
+    notify();
+    await wait();
+    assert.equal(count('group').textContent, '0 notes');
+    assert.equal(count('rule').textContent, '0 matches');
+
+    states.set('group:group', { paths: new Set(['a.md']), error: null, pending: true });
+    states.set('icon:rule', { paths: new Set(['a.md']), error: 'Invalid formula', pending: false });
+    notify();
+    await wait();
+    assert.equal(count('group').hidden, true);
+    assert.equal(count('rule').hidden, true);
+
+    settings.customGroups[1].enabled = false;
+    states.set('icon:rule', { paths: new Set(['a.md']), error: null, pending: false });
+    settings.iconRules[0].icon = null;
+    notify();
+    await wait();
+    assert.equal(count('all').hidden, true);
+    assert.equal(count('rule').hidden, true);
+
+    states.delete('group:group');
+    notify();
+    await wait();
+    assert.equal(count('group').hidden, true);
+
+    const replacement = document.createElement('div');
+    document.body.append(replacement);
+    tab.renderGroups(replacement);
+    assert.equal(listeners.size, 1);
+    assert.equal(metadataCache.count(), 2);
+    tab.hide();
+    assert.equal(listeners.size, 0);
+    assert.equal(metadataCache.count(), 0);
+    assert.equal(vault.count(), 0);
+    container.remove();
+    replacement.remove();
 });

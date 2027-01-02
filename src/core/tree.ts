@@ -1,6 +1,7 @@
 import type { App, TFile } from 'obsidian';
 import { findOrphanPaths, type ParentIndex } from './notes';
 import { TreeGroup, type GroupSet } from './groups';
+import { groupIncludedPaths } from './groupMembership';
 
 export type TreeNode =
     | {
@@ -202,28 +203,12 @@ export function buildRoots(
         const groupFiles = group.ignoreGlobalFilters ? allFiles : files;
         const orphanPaths = group.ignoreGlobalFilters ? allOrphanPaths : visibleOrphanPaths;
         const matchingFiles = groupFiles.filter((file) => group.filter(file, app, orphanPaths));
-        const includedPaths = new Set(matchingFiles.map((file) => file.path));
-        if (group.includeDescendants && includedPaths.size > 0) {
-            const filesByPath = new Map(groupFiles.map((file) => [file.path, file]));
-            const childrenByParent = new Map<string, string[]>();
-            for (const file of groupFiles) {
-                for (const parent of parentIndex.get(file.path) ?? []) {
-                    if (!filesByPath.has(parent.path)) continue;
-                    const children = childrenByParent.get(parent.path);
-                    if (children) children.push(file.path);
-                    else childrenByParent.set(parent.path, [file.path]);
-                }
-            }
-            const pending = [...includedPaths];
-            while (pending.length > 0) {
-                const parentPath = pending.pop()!;
-                for (const childPath of childrenByParent.get(parentPath) ?? []) {
-                    if (includedPaths.has(childPath)) continue;
-                    includedPaths.add(childPath);
-                    pending.push(childPath);
-                }
-            }
-        }
+        const includedPaths = groupIncludedPaths(
+            groupFiles,
+            matchingFiles,
+            parentIndex,
+            group.includeDescendants,
+        );
         const result = buildForest(
             groupFiles.filter((file) => includedPaths.has(file.path)),
             parentIndex,

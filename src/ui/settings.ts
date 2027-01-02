@@ -7,6 +7,7 @@ import {
     Plugin,
     PluginSettingTab,
     Setting,
+    type TFile,
     TFolder,
     type App,
     setIcon,
@@ -18,6 +19,8 @@ import type {
 } from '../settings';
 import { DEFAULT_SETTINGS } from '../settings';
 import { isNoteHidden } from '../core/exclusions';
+import { groupIncludedPaths } from '../core/groupMembership';
+import { buildParentIndex, type ParentIndex } from '../core/notes';
 import { IconModal } from './IconModal';
 import { NoteTreeView, VIEW_TYPE_NOTE_TREE } from './view';
 import { EMPTY_BASE, type BasesQueries } from '../core/basesQueries';
@@ -91,6 +94,9 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
     private readonly pendingFilterChanges = new Set<() => void>();
     private readonly querySubscriptions = new Set<() => void>();
     private readonly baseEditors = new Map<string, { owner: Component; timer?: number }>();
+    private readonly countRows = new Map<'group' | 'icon', Map<string, HTMLElement>>();
+    private countOwner: Component | null = null;
+    private countTimer: number | undefined;
 
     constructor(
         app: App,
@@ -104,6 +110,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
         super(app, plugin);
         plugin.register(() => {
             window.clearTimeout(this.filterInputTimer);
+            this.clearCountObservers();
             this.clearQuerySubscriptions();
             this.clearBaseEditors();
         });
@@ -112,9 +119,86 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
     display(): void {}
 
     hide(): void {
+        this.clearCountObservers();
         this.clearQuerySubscriptions();
         this.clearBaseEditors();
         super.hide();
+    }
+
+    private clearCountObservers(): void {
+        window.clearTimeout(this.countTimer);
+        this.countTimer = undefined;
+        if (this.countOwner) this.plugin.removeChild(this.countOwner);
+        this.countOwner = null;
+        this.countRows.clear();
+    }
+
+    private prepareCountRows(kind: 'group' | 'icon'): void {
+        this.countRows.set(kind, new Map());
+        if (!this.countOwner) {
+            const owner = this.plugin.addChild(new Component());
+            this.countOwner = owner;
+            const schedule = () => this.scheduleCountRefresh();
+            owner.register(this.plugin.queries.subscribe(schedule));
+            owner.registerEvent(this.app.metadataCache.on('changed', schedule));
+            owner.registerEvent(this.app.metadataCache.on('resolved', schedule));
+            owner.registerEvent(this.app.vault.on('create', schedule));
+            owner.registerEvent(this.app.vault.on('delete', schedule));
+            owner.registerEvent(this.app.vault.on('rename', schedule));
+        }
+        this.scheduleCountRefresh();
+    }
+
+    private scheduleCountRefresh(): void {
+        if (!this.countOwner) return;
+        window.clearTimeout(this.countTimer);
+        this.countTimer = window.setTimeout(() => {
+            this.countTimer = undefined;
+            this.refreshCounts();
+        }, 50);
+    }
+
+    private refreshCounts(): void {
+        const groupRows = this.countRows.get('group');
+        const iconRows = this.countRows.get('icon');
+        const readyGroups = this.plugin.settings.customGroups.flatMap((group) => {
+            const element = groupRows?.get(group.id);
+            if (!element) return [];
+            const state = group.enabled ? this.plugin.queries.get(`group:${group.id}`) : undefined;
+            element.hidden = !state || state.pending || !!state.error;
+            return element.hidden || !state ? [] : [{ group, element, state }];
+        });
+        if (readyGroups.length) {
+            const files = this.app.vault.getMarkdownFiles();
+            const visibleFiles = readyGroups.some(({ group }) => !group.ignoreGlobalFilters)
+                ? files.filter((file) => !isNoteHidden(
+                    this.app, file,
+                    this.plugin.settings.includedFolders, this.plugin.settings.includedTags,
+                    this.plugin.settings.excludedFolders, this.plugin.settings.excludedTags,
+                ))
+                : files;
+            const parentIndex: ParentIndex = readyGroups.some(({ group }) => group.includeDescendants)
+                ? buildParentIndex(this.app, files, this.plugin.settings.parentKey)
+                : new Map<string, TFile[]>();
+            for (const { group, element, state } of readyGroups) {
+                const candidates = group.ignoreGlobalFilters ? files : visibleFiles;
+                const matches = candidates.filter((file) => state.paths.has(file.path));
+                const count = groupIncludedPaths(
+                    candidates, matches, parentIndex, group.includeDescendants ?? false,
+                ).size;
+                element.setText(`${count} ${count === 1 ? 'note' : 'notes'}`);
+            }
+        }
+        for (const rule of this.plugin.settings.iconRules) {
+            const element = iconRows?.get(rule.id);
+            if (!element) continue;
+            const state = rule.enabled && rule.icon ? this.plugin.queries.get(`icon:${rule.id}`) : undefined;
+            element.hidden = !state || state.pending || !!state.error;
+            if (!element.hidden && state) {
+                const count = state.paths.size;
+                element.setText(`${count} ${count === 1 ? 'match' : 'matches'}`);
+            }
+        }
     }
 
     private clearQuerySubscriptions(): void {
@@ -326,6 +410,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
     }
 
     private renderIconRules(container: HTMLElement): void {
+        this.prepareCountRows('icon');
         const rules = this.plugin.settings.iconRules;
         const toolbar = container.createDiv({ cls: 'note-hierarchy-custom-groups-toolbar' });
         const heading = toolbar.createDiv({
@@ -365,6 +450,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
     }
 
     private renderGroups(container: HTMLElement): void {
+        this.prepareCountRows('group');
         this.customGroupsContainer = container;
         const toolbar = container.createDiv({ cls: 'note-hierarchy-custom-groups-toolbar' });
         const heading = toolbar.createDiv({
@@ -519,10 +605,14 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             attr: { 'aria-label': item.icon ? `Icon: ${item.icon}` : 'No icon' },
         });
         setIcon(icon, item.icon ?? 'plus');
-        header.createSpan({
+        const details = header.createDiv({ cls: 'note-hierarchy-item-details' });
+        details.createSpan({
             cls: 'note-hierarchy-group-name',
             text: kind === 'group' && 'label' in item ? item.label || 'Untitled' : '',
         });
+        const count = details.createSpan({ cls: 'note-hierarchy-item-count' });
+        count.hidden = true;
+        this.countRows.get(kind)?.set(item.id, count);
         const edit = header.createEl('button', {
             cls: 'clickable-icon note-hierarchy-group-edit',
             attr: { type: 'button', 'aria-label': kind === 'group' ? 'Edit group' : 'Edit icon rule' },
@@ -898,6 +988,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
     }
 
     private async saveAndRefresh(): Promise<boolean> {
+        this.scheduleCountRefresh();
         const snapshot = structuredClone(this.plugin.settings);
         const save = this.saveQueue.then(() => this.plugin.saveData(snapshot)).then(
             () => true,

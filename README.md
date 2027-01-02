@@ -35,35 +35,21 @@ You can change the parent property in the plugin settings.
 
 ## Search
 
-Use `group:`, `path:`, `file:`, `tag:`, `line:`, `section:`, or `[property]` to
-search specific parts of a note. Prefix a term or operator with `-` to
-exclude matches, for example `-tag:archived` or `-[status:done]`.
-`group:` matches a group name exactly (case-insensitively); quote names with
-spaces, for example `group:"My projects"`. You can also use a group ID, or
-select **Search in group** from a group's context menu. If groups share a
-name, the name matches all of them; use an ID to select just one.
-If a name matches another group's ID, the ID takes precedence.
+Use `group:`, `path:`, `file:`, `tag:`, `line:`, `section:`, or `[property]` to search specific parts of a note. Prefix a term or operator with `-` to exclude matches, for example `-tag:archived` or `-[status:done]`.
 
 ## Note icons
 
-Per-note icons are read from and saved to the `icon` frontmatter property by default.
-You can change this property in the plugin settings. Changing it does not move
-existing icon values.
+Per-note icons are read from and saved to the `icon` frontmatter property by default. You can change this property in the plugin settings. Changing it does not move existing icon values.
 
 ## Undo actions
 
-Changing parents or icons, moving notes, pinning, editing shortcuts, and deleting
-notes show a notice with a **View** button. It opens the action history, where you
-can revert single changes or a whole action. You can also open it with the
-**Open action history** command. The history keeps the
-last 100 actions and is cleared when Obsidian or the plugin reloads. Restoring a
-deleted note recreates it; any copy in the trash stays there.
+Any action taken with the plugin (such as moving notes, changing icons, etc) is saved in the **Action History**, where you can see the last 100 actions and undo them if needed.
 
 ## Bases filters
-Custom groups and icon rules use the Bases core plugin. Enable **Bases** under
-**Settings → Core plugins** and reload Hierarchical Notes. Select the edit button
-on a group or icon rule to configure its icon and Bases filters. Drag the handle
-to reorder items, or focus it and use the up and down arrow keys.
+Custom groups and icon rules use the Bases core plugin. Enable **Bases** under **Settings → Core plugins** and reload Hierarchical Notes. Select the edit button on a group or icon rule to configure its icon and Bases filters. Drag the handle to reorder items, or focus it and use the up and down arrow keys.
+
+Group counts show unique included notes, including descendants when enabled.
+Icon-rule counts show matching notes, even if another icon takes precedence.
 
 
 ## AI Usage
