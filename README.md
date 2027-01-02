@@ -2,7 +2,7 @@
 
 Hierarchical notes is a plugin lets you create structure in your vault while freeing you from the rigidity of folders. Your notes are displayed in a hierarchical tree using a frontmatter property to define parent-child relations. Your notes essentially function as "virtual folders", where each note can have multiple parent notes and appear to be in multiple "folders" at once. 
 
-If you create a new note as a child of an existing note, it will be placed into the same folder. If you change which parent a note has to a parent in another folder, the plugin will ask if you want to move the note into that folder. This way you keep some control of where your notes are located on the disk.
+Still, folders are not entirely useless. Therefore, Hierarchical Notes gives you some control over which folders your notes end up in. If you create a new note as a child of an existing note, it will be placed into the same folder. When you change the parent of a note and the new parent is in a different folder, a prompt will ask if you want to move the note to that folder as well.
 
 ![Vault image](./images/vault-image.png)
 
@@ -46,7 +46,7 @@ Custom groups and icon rules use the Bases core plugin. Enable **Bases** under *
 
 <div align="center">
 
-![Group settings](./images/group-settings.png) ![alt text](./images/base-filter.png)
+<img src="./images/group-settings.png" alt="Group settings" width="48%"> <img src="./images/base-filter.png" alt="Base filter" width="48%">
 
 </div>
 
