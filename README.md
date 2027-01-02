@@ -1,6 +1,6 @@
 # Hierarchical Notes
 
-This plugin is an unholy amalgamation of [gr0grig/obsidian-virt-folder](https://github.com/gr0grig/obsidian-virt-folder) and [johansan/notebook-navigator](https://github.com/johansan/notebook-navigator). Your notes are displayed in a hierarchical tree using a frontmatter property to define parent-child relations. Your notes essentially function as "virtual folders", where each note can have multiple parent notes and appear to be in multiple "folders" at once. 
+Hierarchical notes is a plugin lets you create structure in your vault while freeing you from the rigidity of folders. Your notes are displayed in a hierarchical tree using a frontmatter property to define parent-child relations. Your notes essentially function as "virtual folders", where each note can have multiple parent notes and appear to be in multiple "folders" at once. 
 
 If you create a new note as a child of an existing note, it will be placed into the same folder. If you change which parent a note has to a parent in another folder, the plugin will ask if you want to move the note into that folder. This way you keep some control of where your notes are located on the disk.
 
@@ -43,12 +43,17 @@ Per-note icons are read from and saved to the `icon` frontmatter property by def
 Any action taken with the plugin (such as moving notes, changing icons, etc) is saved in the **Action History**, where you can see the last 100 actions and undo them if needed.
 
 ## Bases filters
-Custom groups and icon rules use the Bases core plugin. Enable **Bases** under **Settings → Core plugins** and reload Hierarchical Notes. Select the edit button on a group or icon rule to configure its icon and Bases filters. Drag the handle to reorder items, or focus it and use the up and down arrow keys.
+Custom groups and icon rules use the Bases core plugin. Enable **Bases** under **Settings → Core plugins** and reload Hierarchical Notes. Select the edit button on a group or icon rule to configure its icon and Bases filters.
 
-Group counts show unique included notes, including descendants when enabled.
-Icon-rule counts show matching notes, even if another icon takes precedence.
-
+![alt text](./images/base-filter.png)
 
 ## AI Usage
 
-This project is 95% vibe coded. I threw together a design in Figma and started implementing it, but quickly lost the motivation to keep going and instead moved over to the cuck chair and merely instructed Copilot on how to proceed. I have brought dishonor upon my family and for that I am sorry, but at least the plugin functions the way I wanted it to.
+This project is 95% vibe coded. I threw together a design in Figma and started implementing it, but quickly lost the motivation to keep going and instead moved over to the cuck chair and merely instructed Copilot on how to proceed. I have brought dishonor upon my family and for that I am sorry, but at least the plugin functions the way I want it to.
+
+## Inspiration
+
+I've used the following plugins religiously, and they have heavily influenced the design choices of this plugin.
+
+- [gr0grig/obsidian-virt-folder](https://github.com/gr0grig/obsidian-virt-folder)
+- [johansan/notebook-navigator](https://github.com/johansan/notebook-navigator).
