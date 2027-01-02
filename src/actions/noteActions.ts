@@ -1,4 +1,4 @@
-import { FileSystemAdapter, type TFile } from 'obsidian';
+import { FileSystemAdapter, Platform, type TFile } from 'obsidian';
 import { UiSection, UiTarget, type ActionDef, type Env, type Selection } from './actionTypes';
 import { getSelectedSubtreeFiles } from './selectedNotes';
 import { describeNotes, noteActionNotice } from './notices';
@@ -63,6 +63,18 @@ export const copyPathAction: ActionDef = {
     },
 };
 
+export const showInSystemExplorerAction: ActionDef = {
+    title: 'Show in system explorer',
+    icon: 'folder-open',
+    section: UiSection.Copy,
+    applies: (selection) =>
+        Platform.isDesktopApp && selection.kind === UiTarget.Note,
+    run(selection, env) {
+        if (selection.kind === UiTarget.Note)
+            env.ui.showInSystemExplorer?.(selection.note.file);
+    },
+};
+
 export async function copyNotePath(
     file: TFile,
     absolute: boolean,
@@ -77,15 +89,50 @@ export async function copyNotePath(
                 notice('System paths are unavailable for this vault');
                 return;
             }
-            const basePath = adapter.getBasePath().replace(/[\\/]+$/, '');
-            const separator = basePath.includes('\\') ? '\\' : '/';
-            path = `${basePath}${separator}${file.path.replace(/[\\/]/g, separator)}`;
+            path = adapter.getFullPath(file.path);
         }
         await navigator.clipboard.writeText(path);
         notice(noteActionNotice('Path copied for', [file.path]));
     } catch (error) {
         console.error('Copying note path failed', error);
         notice('Could not copy path');
+    }
+}
+
+export function showInSystemExplorer(
+    file: TFile,
+    app: import('obsidian').App,
+    notice: (message: string) => void,
+): void {
+    if (!Platform.isDesktopApp) {
+        notice('System explorer is unavailable');
+        return;
+    }
+
+    const adapter = app.vault.adapter;
+    if (!(adapter instanceof FileSystemAdapter)) {
+        notice('System explorer is unavailable for this vault');
+        return;
+    }
+
+    try {
+        const electronWindow = window as Window & {
+            require?: (moduleName: string) => {
+                shell?: {
+                    showItemInFolder(path: string): void;
+                };
+            };
+        };
+        const shell = electronWindow.require?.('electron')?.shell;
+        if (!shell) {
+            notice('System explorer is unavailable');
+            return;
+        }
+
+        shell.showItemInFolder(adapter.getFullPath(file.path));
+    } catch (error) {
+        console.error('Showing note in system explorer failed', error);
+        notice('Could not show note in system explorer');
     }
 }
 

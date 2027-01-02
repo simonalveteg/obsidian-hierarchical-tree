@@ -32,7 +32,10 @@ import {
 import { IconModal } from './IconModal';
 import { pickNote } from './filePicker';
 import { confirmModal } from './ConfirmModal';
-import { copyNotePath } from '../actions/noteActions';
+import {
+    copyNotePath,
+    showInSystemExplorer,
+} from '../actions/noteActions';
 import { describeNotes } from '../actions/notices';
 import type { Change } from '../core/history';
 import { recordAction } from './actionNotice';
@@ -255,6 +258,10 @@ export class NoteTreeView extends ItemView {
                                 absolute,
                                 this.app,
                                 (message) => new Notice(message),
+                            ),
+                        showInSystemExplorer: (file) =>
+                            showInSystemExplorer(file, this.app, (message) =>
+                                new Notice(message),
                             ),
                         pickFiles: async () => {
                             const file = await pickNote(this.app);

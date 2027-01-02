@@ -9,6 +9,7 @@ import { togglePinAction } from './pins';
 import {
     copyPathAction,
     deleteNoteAction,
+    showInSystemExplorerAction,
 } from './noteActions';
 import { downloadZipAction } from './exportNotes';
 
@@ -42,6 +43,7 @@ const ACTIONS: RegisteredAction[] = [
     { id: MenuAction.TogglePin, definition: togglePinAction },
     { id: MenuAction.ShareNote, definition: downloadZipAction },
     { id: MenuAction.CopyPath, definition: copyPathAction },
+    { id: MenuAction.ShowInSystemExplorer, definition: showInSystemExplorerAction },
     { id: MenuAction.DeleteNote, definition: deleteNoteAction },
 ];
 

@@ -14,6 +14,7 @@ export enum MenuAction {
     DeleteNote = 'delete-note',
     ShareNote = 'share-note',
     CopyPath = 'copy-path',
+    ShowInSystemExplorer = 'show-in-system-explorer',
 }
 
 export enum ActionSource {
@@ -49,6 +50,7 @@ export type UiEnv = {
         folderPreview?: FolderMovePreview,
     ): Promise<boolean | ReadonlySet<string>>;
     copyPath?(file: TFile, absolute: boolean): Promise<void>;
+    showInSystemExplorer?(file: TFile): void;
     sortMenuItems?(groupId: string): ActionMenuItem[];
     shortcuts?: {
         has(file: TFile): boolean;
