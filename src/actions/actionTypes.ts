@@ -8,6 +8,7 @@ export enum MenuAction {
     AssignFolder = 'assign-folder',
     ManageIcon = 'manage-icon',
     ChangeSort = 'change-sort',
+    SearchGroup = 'search-group',
     ToggleShortcut = 'toggle-shortcut',
     TogglePin = 'toggle-pin',
     DeleteNote = 'delete-note',
@@ -66,6 +67,7 @@ export type UiEnv = {
         ) => void,
     ): void;
     showSortMenu(groupId: string): void;
+    searchGroup?(groupId: string): void;
     openGroupSettings?(groupId: string): void;
 };
 

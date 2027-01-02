@@ -126,6 +126,15 @@ test('toolbar search icons and reveal controls work', () => {
     assert.equal(searchIcon.getAttribute('data-icon'), 'search');
     assert.equal(clearButton.getAttribute('data-icon'), 'x');
     assert.ok(clearButton.hidden);
+    const originalAnimationFrame = window.requestAnimationFrame;
+    window.requestAnimationFrame = (callback) => callback();
+    toolbar.openSearch('group:"My projects" ');
+    assert.equal(searchInput.value, 'group:"My projects" ');
+    assert.equal(toolbar.searchRow.hidden, false);
+    assert.equal(clearButton.hidden, false);
+    assert.deepEqual(searchChanges.at(-1), { query: 'group:"My projects" ', open: true });
+    window.requestAnimationFrame = originalAnimationFrame;
+    container.querySelector('[aria-label="Close search"]').click();
     searchInput.value = 'hello';
     searchInput.dispatchEvent(new dom.window.Event('input'));
     assert.equal(clearButton.hidden, false);
@@ -146,7 +155,7 @@ test('toolbar search icons and reveal controls work', () => {
         suggestions.querySelector('.note-tree-search-suggestions-info'),
         null,
     );
-    assert.equal(suggestionButtons.length, 6);
+    assert.equal(suggestionButtons.length, 7);
     const pathSuggestion = suggestionButtons.find(
         (button) =>
             button.querySelector('.note-tree-search-suggestion-operator')
@@ -277,6 +286,7 @@ test('filters suggest values from searchable notes', () => {
         (query) => queries.push(query),
         () => {},
         () => files,
+        () => [{ id: 'projects', label: 'Big projects' }],
     );
     const input = container.querySelector('input');
     const popup = container.querySelector('.note-tree-search-suggestions');
@@ -312,6 +322,11 @@ test('filters suggest values from searchable notes', () => {
     assert.equal(queries.at(-1), input.value);
     assert.ok(popup.hidden);
 
+    type('group:big');
+    assert.deepEqual(labels(), ['Big projects']);
+    pick('Big projects');
+    assert.equal(input.value, 'group:"Big projects" ');
+
     type('path:big');
     assert.deepEqual(labels(), ['Work/Big plans/']);
     pick('Work/Big plans/');
@@ -342,7 +357,7 @@ test('filters suggest values from searchable notes', () => {
     assert.equal(labels().length, 3);
 
     type('line:');
-    assert.equal(labels().length, 6);
+    assert.equal(labels().length, 7);
 });
 
 test('auto-reveal changes are saved in order and restored in a new view', async () => {

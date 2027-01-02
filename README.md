@@ -35,9 +35,14 @@ You can change the parent property in the plugin settings.
 
 ## Search
 
-Use `path:`, `file:`, `tag:`, `line:`, `section:`, or `[property]` to
+Use `group:`, `path:`, `file:`, `tag:`, `line:`, `section:`, or `[property]` to
 search specific parts of a note. Prefix a term or operator with `-` to
 exclude matches, for example `-tag:archived` or `-[status:done]`.
+`group:` matches a group name exactly (case-insensitively); quote names with
+spaces, for example `group:"My projects"`. You can also use a group ID, or
+select **Search in group** from a group's context menu. If groups share a
+name, the name matches all of them; use an ID to select just one.
+If a name matches another group's ID, the ID takes precedence.
 
 ## Note icons
 

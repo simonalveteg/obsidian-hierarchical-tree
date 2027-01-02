@@ -3,6 +3,7 @@ import { assignFolderAction } from './assignFolder';
 import { manageIconAction } from './manageIcon';
 import { reparentNotesAction } from './reparent';
 import { changeSortAction } from './sort';
+import { searchGroupAction } from './searchGroup';
 import { toggleShortcutAction } from './shortcuts';
 import { togglePinAction } from './pins';
 import {
@@ -36,6 +37,7 @@ const ACTIONS: RegisteredAction[] = [
     { id: MenuAction.AssignFolder, definition: assignFolderAction },
     { id: MenuAction.ManageIcon, definition: manageIconAction },
     { id: MenuAction.ChangeSort, definition: changeSortAction },
+    { id: MenuAction.SearchGroup, definition: searchGroupAction },
     { id: MenuAction.ToggleShortcut, definition: toggleShortcutAction },
     { id: MenuAction.TogglePin, definition: togglePinAction },
     { id: MenuAction.ShareNote, definition: downloadZipAction },

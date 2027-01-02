@@ -1,4 +1,5 @@
 import { getAllTags, type App, type TFile } from 'obsidian';
+import { groupSearchValue } from './search';
 
 export type SearchContext = {
     /** Range of the input that a chosen suggestion replaces. */
@@ -7,13 +8,13 @@ export type SearchContext = {
     query: string;
     excluded: boolean;
 } & (
-    | { type: 'path' | 'file' | 'tag' | 'section' }
+    | { type: 'path' | 'file' | 'tag' | 'group' | 'section' }
     | { type: 'property-name' }
     | { type: 'property-value'; name: string }
 );
 
 const SCOPED_VALUE =
-    /(^|\s)(-?)(path|file|tag|section):("(?:\\.|[^"\\])*|[^\s"]*)$/i;
+    /(^|\s)(-?)(path|file|tag|group|section):("(?:\\.|[^"\\])*|[^\s"]*)$/i;
 const PROPERTY = /(^|\s)(-?)\[([^[\]:]*)(?::([^[\]]*))?$/;
 
 export function getSearchContext(
@@ -48,11 +49,21 @@ export function getSearchContext(
     const quoted = typed.startsWith('"');
     const rest = (quoted ? /^(?:\\.|[^"\\])*"(?=\s|$)/ : /^\S*/).exec(after);
     return {
-        type: type.toLocaleLowerCase() as 'path' | 'file' | 'tag' | 'section',
+        type: type.toLocaleLowerCase() as
+            | 'path'
+            | 'file'
+            | 'tag'
+            | 'group'
+            | 'section',
         start: scoped.index + space.length,
         end: cursor + (rest?.[0].length ?? 0),
         excluded: minus === '-',
-        query: quoted ? typed.slice(1).replace(/\\"/g, '"') : typed,
+        query: quoted
+            ? typed.slice(1).replace(
+                  type.toLocaleLowerCase() === 'group' ? /\\(["\\])/g : /\\"/g,
+                  '$1',
+              )
+            : typed,
     };
 }
 
@@ -109,17 +120,23 @@ export function findSearchValues(
     app: App,
     files: TFile[],
     context: SearchContext,
+    groups: { id: string; label: string }[] = [],
 ): string[] {
     let query = context.query.toLocaleLowerCase();
     if (context.type === 'tag') query = query.replace(/^#+/, '');
 
     const values = new Map<string, string>();
-    for (const file of files)
-        for (const value of fileValues(app, file, context)) {
-            const key = value.toLocaleLowerCase();
-            if (value && key.includes(query) && !values.has(key))
-                values.set(key, value);
-        }
+    const addValue = (value: string) => {
+        const key = value.toLocaleLowerCase();
+        if (value && key.includes(query) && !values.has(key))
+            values.set(key, value);
+    };
+    if (context.type === 'group') {
+        for (const group of groups) addValue(groupSearchValue(group, groups));
+    } else {
+        for (const file of files)
+            for (const value of fileValues(app, file, context)) addValue(value);
+    }
 
     const startsWithQuery = (value: string) =>
         value.toLocaleLowerCase().replace(/^#/, '').startsWith(query);
@@ -142,9 +159,13 @@ export function applySearchValue(
     else if (context.type === 'property-value')
         token = `${prefix}[${context.name}:${value}]`;
     else {
-        const quoted = /[\s"]/.test(value)
-            ? `"${value.replace(/"/g, '\\"')}"`
-            : value;
+        const escaped =
+            context.type === 'group' ? value.replace(/\\/g, '\\\\') : value;
+        const quoted =
+            /[\s"]/.test(value) ||
+            (context.type === 'group' && value.includes('\\'))
+                ? `"${escaped.replace(/"/g, '\\"')}"`
+                : value;
         token = `${prefix}${context.type}:${quoted}`;
     }
 

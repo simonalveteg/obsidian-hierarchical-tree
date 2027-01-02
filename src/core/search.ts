@@ -3,7 +3,7 @@ import { getAllTags, type App, type TFile } from 'obsidian';
 type SearchClause = (
     | { type: 'text'; value: string }
     | {
-          type: 'path' | 'file' | 'tag';
+          type: 'path' | 'file' | 'tag' | 'group';
           value: string;
       }
     | { type: 'line' | 'section'; values: string[] }
@@ -15,10 +15,13 @@ export interface ParsedSearchQuery {
 }
 
 const SEARCH_TOKEN =
-    /-?(?:\[[^\]]+\]|(?:path|file|tag|line|section):(?:"(?:\\.|[^"])*"|[^\s]+)|"(?:\\.|[^"])*")|\S+/gi;
+    /-?(?:\[[^\]]+\]|(?:path|file|tag|group|line|section):(?:"(?:\\.|[^"])*"|[^\s]+)|"(?:\\.|[^"])*")|\S+/gi;
 
-function unquote(value: string): string {
-    return value.replace(/^"(.*)"$/, '$1').replace(/\\"/g, '"');
+function unquote(value: string, escapeBackslashes = false): string {
+    const unquoted = value.replace(/^"(.*)"$/, '$1');
+    return escapeBackslashes
+        ? unquoted.replace(/\\(["\\])/g, '$1')
+        : unquoted.replace(/\\"/g, '"');
 }
 
 export function parseSearchQuery(query: string): ParsedSearchQuery | null {
@@ -52,18 +55,21 @@ export function parseSearchQuery(query: string): ParsedSearchQuery | null {
             continue;
         }
 
-        const scoped = /^(path|file|tag|line|section):(.*)$/i.exec(token);
+        const scoped = /^(path|file|tag|group|line|section):(.*)$/i.exec(token);
         if (scoped?.[2]) {
             hasScope = true;
             const type = scoped[1]!.toLocaleLowerCase();
-            const value = unquote(scoped[2]).toLocaleLowerCase();
+            const value = unquote(
+                scoped[2],
+                type === 'group',
+            ).toLocaleLowerCase();
             if (type === 'line' || type === 'section') {
                 activeRegion = { type, values: [value], excluded };
                 clauses.push(activeRegion);
             } else {
                 activeRegion = null;
                 clauses.push({
-                    type: type as 'path' | 'file' | 'tag',
+                    type: type as 'path' | 'file' | 'tag' | 'group',
                     value,
                     excluded,
                 });
@@ -84,6 +90,34 @@ export function parseSearchQuery(query: string): ParsedSearchQuery | null {
     }
 
     return hasScope ? { clauses } : null;
+}
+
+export function matchesSearchGroup(
+    query: ParsedSearchQuery,
+    group: { id: string; label: string },
+    groupIds: ReadonlySet<string>,
+): boolean {
+    return query.clauses.every((clause) => {
+        if (clause.type !== 'group') return true;
+        const matches = groupIds.has(clause.value)
+            ? group.id.toLocaleLowerCase() === clause.value
+            : group.label.toLocaleLowerCase() === clause.value;
+        return clause.excluded ? !matches : matches;
+    });
+}
+
+export function groupSearchValue(
+    group: { id: string; label: string },
+    groups: readonly { id: string; label: string }[],
+): string {
+    const label = group.label.toLocaleLowerCase();
+    const ambiguous = groups.some(
+        (candidate) =>
+            candidate.id !== group.id &&
+            (candidate.label.toLocaleLowerCase() === label ||
+                candidate.id.toLocaleLowerCase() === label),
+    );
+    return ambiguous ? group.id : group.label;
 }
 
 export function searchQueryNeedsContent(query: ParsedSearchQuery): boolean {
@@ -113,6 +147,8 @@ export function matchesSearchQuery(
                 return file.path.toLocaleLowerCase().includes(clause.value);
             case 'file':
                 return file.name.toLocaleLowerCase().includes(clause.value);
+            case 'group':
+                return true;
             case 'tag': {
                 const tag = clause.value.replace(/^#+/, '').toLocaleLowerCase();
                 return (cache ? (getAllTags(cache) ?? []) : []).some(
@@ -171,6 +207,7 @@ export function matchesSearchQuery(
         }
     };
     return query.clauses.every((clause) =>
-        clause.excluded ? !matchesClause(clause) : matchesClause(clause),
+        clause.type === 'group' ||
+        (clause.excluded ? !matchesClause(clause) : matchesClause(clause)),
     );
 }

@@ -18,7 +18,7 @@ new Function('require', 'module', 'exports', transformed.code)(
     compiled,
     compiled.exports,
 );
-const { matchesSearchQuery, parseSearchQuery } = compiled.exports;
+const { groupSearchValue, matchesSearchQuery, matchesSearchGroup, parseSearchQuery, searchQueryNeedsContent } = compiled.exports;
 
 function search(query, file, content, metadata) {
     return matchesSearchQuery(
@@ -107,6 +107,76 @@ test('scoped and unscoped terms are combined', () => {
     );
     assert.equal(search('tag:project missing', file, content, metadata), false);
     assert.equal(parseSearchQuery('alpha plan'), null);
+});
+
+test('group clauses match exact names or IDs, including exclusions and escaped names', () => {
+    const groups = [
+        { id: 'one', label: 'Big "plans" \\ Work' },
+        { id: 'two', label: 'Other' },
+    ];
+    const ids = new Set(groups.map(({ id }) => id));
+    const matches = (query) => groups
+        .filter((group) => matchesSearchGroup(parseSearchQuery(query), group, ids))
+        .map(({ id }) => id);
+    const query = 'group:"Big \\"plans\\" \\\\ Work"';
+    assert.deepEqual(matches(query), ['one']);
+    assert.deepEqual(matches('GROUP:ONE'), ['one']);
+    assert.deepEqual(matches('-group:one'), ['two']);
+    assert.deepEqual(matches('group:one -group:one'), []);
+    assert.deepEqual(matches('group:missing'), []);
+    assert.equal(searchQueryNeedsContent(parseSearchQuery(query)), false);
+    assert.equal(search(`${query} -group:two file:alpha`, file, content, metadata), true);
+    const ambiguous = [
+        { id: 'one', label: 'Shared' },
+        { id: 'two', label: 'Shared' },
+        { id: 'three', label: 'one' },
+    ];
+    assert.deepEqual(ambiguous.map((group) => groupSearchValue(group, ambiguous)), ['one', 'two', 'three']);
+    const ambiguousIds = new Set(ambiguous.map(({ id }) => id));
+    for (const group of ambiguous) {
+        const parsed = parseSearchQuery(`group:${groupSearchValue(group, ambiguous)}`);
+        assert.deepEqual(ambiguous.filter((item) => matchesSearchGroup(parsed, item, ambiguousIds)), [group]);
+    }
+});
+
+test('group menu action opens search for the selected group', async () => {
+    const actionTypes = { exports: {} };
+    const actionTypesCode = esbuild.transformSync(
+        fs.readFileSync('src/actions/actionTypes.ts', 'utf8'),
+        { loader: 'ts', format: 'cjs' },
+    ).code;
+    new Function('module', 'exports', actionTypesCode)(actionTypes, actionTypes.exports);
+    const groupAction = { exports: {} };
+    const groupActionCode = esbuild.transformSync(
+        fs.readFileSync('src/actions/searchGroup.ts', 'utf8'),
+        { loader: 'ts', format: 'cjs' },
+    ).code;
+    new Function('require', 'module', 'exports', groupActionCode)(
+        () => actionTypes.exports, groupAction, groupAction.exports,
+    );
+    const selectionModule = { exports: {} };
+    const selectionCode = esbuild.transformSync(
+        fs.readFileSync('src/actions/selection.ts', 'utf8'),
+        { loader: 'ts', format: 'cjs' },
+    ).code;
+    const unavailable = new Proxy({}, {
+        get: () => ({ applies: () => false }),
+    });
+    new Function('require', 'module', 'exports', selectionCode)(
+        (name) => name === './actionTypes'
+            ? actionTypes.exports
+            : name === './searchGroup' ? groupAction.exports : unavailable,
+        selectionModule,
+        selectionModule.exports,
+    );
+    const { MenuAction, UiTarget, getAvailableActions, performMenuAction } = selectionModule.exports;
+    const selected = { kind: UiTarget.Group, groupId: 'projects' };
+    const calls = [];
+    const env = { ui: { searchGroup: (id) => calls.push(id) } };
+    assert.ok(getAvailableActions(selected, env).some(({ id }) => id === MenuAction.SearchGroup));
+    assert.ok(!getAvailableActions({ kind: UiTarget.Note }, env).some(({ id }) => id === MenuAction.SearchGroup));
+    await performMenuAction(MenuAction.SearchGroup, selected, env);
+    assert.deepEqual(calls, ['projects']);
 });
 
 test('a minus before an operator excludes its matches', () => {
@@ -310,6 +380,34 @@ test('a title search produces a hierarchical result and focuses the match', asyn
                 .map(({ node }) => node.file.basename),
             ['Unrelated'],
         );
+
+        const shared = { ...child, key: 'other/Recipes' };
+        const other = node('Other');
+        view.store.roots = [
+            { ...group, group: { id: 'test', label: 'Cooking group' } },
+            { kind: 'group', key: 'group:other', group: { id: 'other', label: 'Other' }, children: [shared, other] },
+        ];
+        let reads = 0;
+        view.app.vault.cachedRead = async () => { reads++; return ''; };
+        view.searchCache.clear();
+        view.handleSearchChange('group:"Cooking group" Recipes', true);
+        await view.runSearch(view.searchRequestId);
+        assert.deepEqual([...view.store.searchResults.keys()], ['test']);
+        assert.deepEqual(view.store.searchResults.get('test').filter(({ matched }) => matched).map(({ node }) => node.file.basename), ['Recipes']);
+        assert.equal(view.searchStatus.textContent, '1 matching note');
+
+        reads = 0;
+        view.searchCache.clear();
+        view.handleSearchChange('-group:test', true);
+        await view.runSearch(view.searchRequestId);
+        assert.deepEqual([...view.store.searchResults.keys()], ['other']);
+        assert.equal(view.searchStatus.textContent, '2 matching notes');
+        assert.equal(reads, 0);
+
+        view.handleSearchChange('group:missing', true);
+        await view.runSearch(view.searchRequestId);
+        assert.equal(view.store.searchResults.size, 0);
+        assert.equal(view.searchStatus.textContent, '0 matching notes');
 
         view.handleSearchChange('', false);
         assert.equal(view.store.searchResults, null);

@@ -45,6 +45,8 @@ import { observeStickyHeaders } from './stickyHeaders';
 import type { BasesQueries } from '../core/basesQueries';
 import {
     matchesSearchQuery,
+    matchesSearchGroup,
+    groupSearchValue,
     parseSearchQuery,
     searchQueryNeedsContent,
 } from '../core/search';
@@ -180,7 +182,10 @@ export class NoteTreeView extends ItemView {
         },
         setOverride: (groupId, id) => {
             const group = this.groupSettings(groupId);
-            if (!group) return;
+            if (!group) {
+                new Notice('Group is no longer available');
+                return;
+            }
             if (id === undefined) delete group.sort;
             else group.sort = id;
             this.applySortChange();
@@ -205,6 +210,7 @@ export class NoteTreeView extends ItemView {
             (query, open) => this.handleSearchChange(query, open),
             (enabled) => this.setAutoReveal(enabled),
             () => this.searchableFiles(),
+            () => this.treeGroups(),
         );
         this.toolbarDestroy = toolbar.destroy;
         this.searchStatus = this.contentEl.createDiv({
@@ -290,6 +296,18 @@ export class NoteTreeView extends ItemView {
                         showSortMenu: (id) =>
                             showGroupSortMenu(event, id, this.sortControls),
                         openGroupSettings: (id) => this.openGroupSettings(id),
+                        searchGroup: (id) => {
+                            const groups = this.treeGroups();
+                            const group = groups.find(
+                                (candidate) => candidate.id === id,
+                            );
+                            if (!group) return;
+                            const value = groupSearchValue(group, groups);
+                            const escaped = value
+                                .replace(/\\/g, '\\\\')
+                                .replace(/"/g, '\\"');
+                            toolbar.openSearch(`group:"${escaped}" `);
+                        },
                         pins: {
                             has: (file) =>
                                 this.settings.pinnedNotes.includes(file.path),
@@ -777,7 +795,26 @@ export class NoteTreeView extends ItemView {
         if (!query) return;
         const parsedQuery = parseSearchQuery(rawQuery);
 
-        const files = this.searchableFiles();
+        const groupIds = new Set(
+            this.store.roots.flatMap((root) =>
+                root.kind === 'group'
+                    ? [root.group.id.toLocaleLowerCase()]
+                    : [],
+            ),
+        );
+        const roots = parsedQuery
+            ? this.store.roots.filter((root) =>
+                  root.kind === 'group' &&
+                  matchesSearchGroup(parsedQuery, root.group, groupIds),
+              )
+            : this.store.roots;
+        const files = [
+            ...new Map(
+                roots
+                    .flatMap(collectFiles)
+                    .map((file) => [file.path, file] as const),
+            ).values(),
+        ];
         const matchingPaths = new Set<string>();
         let nextIndex = 0;
         const worker = async () => {
@@ -825,7 +862,7 @@ export class NoteTreeView extends ItemView {
         );
         if (requestId !== this.searchRequestId) return;
 
-        const results = buildSearchTree(this.store.roots, matchingPaths);
+        const results = buildSearchTree(roots, matchingPaths);
         if (!sameSearchResults(this.store.searchResults, results)) {
             const previousResults = this.store.searchResults;
             this.store.searchResults = results;

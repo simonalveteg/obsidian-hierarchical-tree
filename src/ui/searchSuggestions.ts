@@ -10,6 +10,7 @@ const SEARCH_OPERATORS = [
     { operator: 'path:', description: 'match path of the file' },
     { operator: 'file:', description: 'match file name' },
     { operator: 'tag:', description: 'search for tags' },
+    { operator: 'group:', description: 'search within a tree group' },
     { operator: 'line:', description: 'search keywords on same line' },
     {
         operator: 'section:',
@@ -22,6 +23,7 @@ const VALUE_TITLES = {
     path: 'Folders',
     file: 'Notes',
     tag: 'Tags',
+    group: 'Groups',
     section: 'Headings',
     'property-name': 'Properties',
     'property-value': 'Values',
@@ -37,6 +39,7 @@ export function createSearchSuggestions(
     input: HTMLInputElement,
     getFiles: () => TFile[],
     onChange: () => void,
+    getGroups: () => { id: string; label: string }[] = () => [],
 ) {
     const id = `note-tree-search-suggestions-${nextSearchSuggestionsId++}`;
     const popup = container.createDiv({
@@ -120,7 +123,7 @@ export function createSearchSuggestions(
     }
 
     function showValues(context: SearchContext) {
-        const values = findSearchValues(app, getFiles(), context);
+        const values = findSearchValues(app, getFiles(), context, getGroups());
         const name =
             context.type === 'property-value' ? ` of ${context.name}` : '';
         const limit =

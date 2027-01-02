@@ -39,6 +39,7 @@ export function createTreeToolbar(
     onSearchChange: (query: string, open: boolean) => void,
     onAutoRevealChange: (enabled: boolean) => void,
     getSearchFiles: () => TFile[],
+    getSearchGroups: () => { id: string; label: string }[] = () => [],
 ) {
     const toolbar = container.createDiv({
         cls: 'note-tree-toolbar',
@@ -125,7 +126,7 @@ export function createTreeToolbar(
             type: 'search',
             placeholder: 'Search',
             'aria-label':
-                'Search note titles and contents, or use tag, path, file, line, section, or property filters',
+                'Search note titles and contents, or use group, tag, path, file, line, section, or property filters',
             role: 'combobox',
             'aria-autocomplete': 'list',
             'aria-haspopup': 'listbox',
@@ -141,6 +142,7 @@ export function createTreeToolbar(
             clearButton.hidden = !searchInput.value;
             onSearchChange(searchInput.value, true);
         },
+        getSearchGroups,
     );
     const clearButton = createButton(searchControl, 'Clear search', 'x', () => {
         searchInput.value = '';
@@ -221,6 +223,13 @@ export function createTreeToolbar(
     return {
         toolbar,
         searchRow,
+        openSearch: (query: string) => {
+            searchInput.value = query;
+            clearButton.hidden = !query;
+            suggestions.close();
+            setSearchOpen(true);
+            onSearchChange(query, true);
+        },
         destroy: () => {
             destroy();
             app.workspace.offref(fileOpenRef);
