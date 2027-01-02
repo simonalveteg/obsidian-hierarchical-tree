@@ -9,15 +9,12 @@ If you create a new note as a child of an existing note, it will be placed into 
 ## Features
 
 - Browse your notes as a hierarchical tree
-- Pin notes and their descendants in a Shortcuts tree
-- Pin notes to the top of their siblings in every parent and group
-- Reveal the currently open note from the toolbar; press again to cycle through its tree occurrences. While searching, cycling is limited to displayed results
-- Toggle auto-reveal from the toolbar; your choice is remembered across restarts
-- Use the search function to quickly filter the tree by note title and content
+- Organize notes into custom groups
+- Add your most used notes as shortcuts shown at the top
+- Pin notes to have them appear above their siblings
+- Advanced search
 - Add icons to notes with icon rules, or set one per note
 - Easily export notes and their attachments to a zip file
-- Organize notes into custom groups
-- Customize the sort order on a per-group basis
 
 ![Group settings](./images/group-settings.png)
 
