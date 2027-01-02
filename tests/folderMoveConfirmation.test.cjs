@@ -138,7 +138,7 @@ test('shows source and destination and preserves cancellation', async () => {
         undefined,
         undefined,
         {
-            files: [{ path: 'One/note.md', from: 'One' }],
+            files: [{ path: 'One/note.md', name: 'note', from: 'One' }],
             to: 'Two',
         },
     );
@@ -158,8 +158,8 @@ test('shows every moving note and its source folder for multi-note moves', async
         undefined,
         {
             files: [
-                { path: 'One/a.md', from: 'One' },
-                { path: 'b.md', from: 'Vault root' },
+                { path: 'One/a.md', name: 'a', from: 'One' },
+                { path: 'b.md', name: 'b', from: 'Vault root' },
             ],
             to: 'Target',
         },
@@ -168,22 +168,61 @@ test('shows every moving note and its source folder for multi-note moves', async
         ...activeContent.querySelectorAll('.note-tree-folder-move-file'),
     ];
     assert.deepEqual(
-        rows.map((row) => row.textContent),
-        ['One/a.mdCurrent folder: One', 'b.mdCurrent folder: Vault root'],
-    );
-    assert.match(
-        activeContent.querySelector('.note-tree-folder-move-destination')
-            .textContent,
-        /Destination folder.*Target/,
+        rows.map((row) => ({
+            note: row.querySelector('.note-tree-folder-move-file-name')
+                .textContent,
+            folders: [
+                ...row.querySelectorAll(
+                    '.note-tree-folder-move-path .note-tree-folder-move-name',
+                ),
+            ].map((folder) => folder.textContent),
+        })),
+        [
+            { note: 'a', folders: ['One', 'Target'] },
+            { note: 'b', folders: ['Vault root', 'Target'] },
+        ],
     );
     closeActiveModal();
     assert.equal(await result, false);
 });
 
+test('allows excluding individual notes from a folder move', async () => {
+    const result = confirmModal(
+        {},
+        'Move?',
+        'Move notes?',
+        undefined,
+        undefined,
+        {
+            files: [
+                { path: 'One/a.md', name: 'a', from: 'One' },
+                { path: 'Two/b.md', name: 'b', from: 'Two' },
+            ],
+            to: 'Target',
+        },
+    );
+    const checkboxes = [
+        ...activeContent.querySelectorAll(
+            '.note-tree-folder-move-file-label input',
+        ),
+    ];
+    assert.deepEqual(
+        checkboxes.map((checkbox) => checkbox.checked),
+        [true, true],
+    );
+    checkboxes[1].checked = false;
+    activeContent.querySelectorAll('button')[1].click();
+    assert.deepEqual([...(await result)], ['One/a.md']);
+});
+
 test('change-parent action passes only notes outside the destination to confirmation', async () => {
     const target = { path: 'Target/parent.md', parent: { path: 'Target' } };
     const note = (path, folder) => ({
-        file: { path, parent: { path: folder } },
+        file: {
+            path,
+            basename: path.split('/').pop().replace(/\.md$/, ''),
+            parent: { path: folder },
+        },
         parent: null,
         groupId: 'test',
     });
@@ -218,12 +257,53 @@ test('change-parent action passes only notes outside the destination to confirma
     await reparentNotesAction.run({ kind: UiTarget.Notes, notes }, env);
     assert.deepEqual(preview, {
         files: [
-            { path: 'One/a.md', from: 'One' },
-            { path: 'Two/c.md', from: 'Two' },
+            { path: 'One/a.md', name: 'a', from: 'One' },
+            { path: 'Two/c.md', name: 'c', from: 'Two' },
         ],
         to: 'Target',
     });
     assert.equal(renames, 0);
+});
+
+test('change-parent moves only notes selected in the folder confirmation', async () => {
+    const target = { path: 'Target/parent.md', parent: { path: 'Target' } };
+    const notes = ['One/a.md', 'Two/b.md'].map((path) => ({
+        file: {
+            path,
+            name: path.split('/').pop(),
+            parent: { path: path.split('/')[0] },
+        },
+        parent: null,
+        groupId: 'test',
+    }));
+    const renamed = [];
+    const written = [];
+    const env = {
+        parentIndex: new Map(),
+        parentKey: 'up',
+        app: {
+            metadataCache: { fileToLinktext: (file) => file.path },
+            fileManager: {
+                renameFile: async (file, path) => {
+                    renamed.push(file.path);
+                    file.path = path;
+                    file.parent = target.parent;
+                },
+                processFrontMatter: async (file) => {
+                    written.push(file.path);
+                },
+            },
+        },
+        ui: {
+            pickFiles: async () => [target],
+            confirm: async () => new Set(['Two/b.md']),
+            notice: () => {},
+        },
+    };
+
+    await reparentNotesAction.run({ kind: UiTarget.Notes, notes }, env);
+    assert.deepEqual(renamed, ['Two/b.md']);
+    assert.equal(written.length, 2);
 });
 
 test('change-parent action reports a successful reparent to the view', async () => {

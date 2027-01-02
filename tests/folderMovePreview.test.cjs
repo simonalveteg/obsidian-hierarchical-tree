@@ -19,6 +19,7 @@ const { folderMovePreview } = compiled.exports;
 
 const file = (path, folder) => ({
     path,
+    basename: path.split('/').pop().replace(/\.md$/, ''),
     parent: folder === null ? null : { path: folder },
 });
 
@@ -33,8 +34,8 @@ test('previews distinct moving notes from their actual folders', () => {
         ),
         {
             files: [
-                { path: 'One/a.md', from: 'One' },
-                { path: 'Two/b.md', from: 'Two' },
+                { path: 'One/a.md', name: 'a', from: 'One' },
+                { path: 'Two/b.md', name: 'b', from: 'Two' },
             ],
             to: 'Target',
         },
@@ -45,14 +46,14 @@ test('labels root folders without changing movement comparisons', () => {
     assert.deepEqual(
         folderMovePreview([file('a.md', null)], file('Target/p.md', 'Target')),
         {
-            files: [{ path: 'a.md', from: 'Vault root' }],
+            files: [{ path: 'a.md', name: 'a', from: 'Vault root' }],
             to: 'Target',
         },
     );
     assert.deepEqual(
         folderMovePreview([file('One/a.md', 'One')], file('p.md', '/')),
         {
-            files: [{ path: 'One/a.md', from: 'One' }],
+            files: [{ path: 'One/a.md', name: 'a', from: 'One' }],
             to: 'Vault root',
         },
     );

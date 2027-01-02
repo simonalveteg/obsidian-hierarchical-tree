@@ -1,7 +1,7 @@
 import type { TFile } from 'obsidian';
 
 export interface FolderMovePreview {
-    files: { path: string; from: string }[];
+    files: { path: string; name: string; from: string }[];
     to: string;
 }
 
@@ -20,7 +20,11 @@ export function folderMovePreview(
         const sourceFolder = file.parent?.path ?? '';
         if (sourceFolder === targetFolder || seen.has(file.path)) continue;
         seen.add(file.path);
-        movingFiles.push({ path: file.path, from: folderLabel(sourceFolder) });
+        movingFiles.push({
+            path: file.path,
+            name: file.basename,
+            from: folderLabel(sourceFolder),
+        });
     }
     return { files: movingFiles, to: folderLabel(targetFolder) };
 }

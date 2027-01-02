@@ -687,13 +687,31 @@
     gap: var(--size-4-2);
     max-height: 240px;
     overflow-y: auto;
-    margin-block: var(--size-4-3);
+    margin-block: var(--size-4-3) var(--size-4-3);
+    padding-top: var(--size-4-3);
 }
 
 .note-tree-folder-move-file {
+    display: grid;
+    gap: var(--size-4-2);
     color: var(--text-muted);
     font-size: var(--font-ui-small);
     overflow-wrap: anywhere;
+}
+
+.note-tree-folder-move-file .note-tree-folder-move-preview {
+    margin-block: 0;
+}
+
+.note-tree-folder-move-file-label {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--size-4-1);
+}
+
+.note-tree-folder-move-file-label input {
+    flex: none;
+    margin-top: 2px;
 }
 
 .note-tree-folder-move-file-name {

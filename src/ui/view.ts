@@ -340,26 +340,36 @@ export class NoteTreeView extends ItemView {
                 const targetFolder = target.parent?.path ?? '';
                 const moveCandidates = add
                     ? candidates.filter(
-                          (candidate) =>
-                              (this.parentIndex.get(candidate.file.path)
-                                  ?.length ?? 0) === 0,
-                      )
+                        (candidate) =>
+                            (this.parentIndex.get(candidate.file.path)
+                                ?.length ?? 0) === 0,
+                    )
                     : candidates;
                 const hasNotesOutsideTargetFolder = moveCandidates.some(
                     (candidate) =>
                         (candidate.file.parent?.path ?? '') !== targetFolder,
                 );
-                const moveFiles =
+                const moveSelection =
                     (!add || moveCandidates.length > 0) &&
                     hasNotesOutsideTargetFolder &&
                     (await confirmModal(
                         this.app,
-                        'Move notes to parent folder?',
-                        'Also move the selected notes into the same folder as their new parent?',
+                        'Also move notes to parent folder?',
+                        'The selected notes are currently in a different folder than their new parent. Do you want to move them to their parents\' folder?',
                         undefined,
                         undefined,
                         folderMovePreview(moveCandidates.map((candidate) => candidate.file), target),
                     ));
+                const moveFiles =
+                    moveSelection instanceof Set
+                        ? moveSelection
+                        : moveSelection
+                            ? add
+                                ? new Set(
+                                    moveCandidates.map((note) => note.file.path),
+                                )
+                                : true
+                            : false;
                 const changes: Change[] = [];
                 return tryDrop(
                     this.app,
@@ -367,13 +377,7 @@ export class NoteTreeView extends ItemView {
                     target,
                     add,
                     this.settings.parentKey,
-                    moveFiles
-                        ? add
-                            ? new Set(
-                                  moveCandidates.map((note) => note.file.path),
-                              )
-                            : true
-                        : false,
+                    moveFiles,
                     (note, parent) => this.prepareParentChange(note, parent),
                     changes,
                 ).then((success) => {
@@ -519,7 +523,7 @@ export class NoteTreeView extends ItemView {
             this.activeFile?.path !== note.path ||
             !this.activeParentSnapshotReady
         )
-            return () => {};
+            return () => { };
 
         const previousPaths = this.activeParentPaths;
         const expectedPaths = [...new Set([...previousPaths, parent.path])].sort();
@@ -635,7 +639,7 @@ export class NoteTreeView extends ItemView {
             files.map((file) => [
                 file.path,
                 frontmatterIcon(this.app, file, this.settings.iconProperty) ??
-                    resolveRuleIcon(file, this.settings.iconRules, this.queries),
+                resolveRuleIcon(file, this.settings.iconRules, this.queries),
             ]),
         );
         this.signatures = new Map(
@@ -697,8 +701,8 @@ export class NoteTreeView extends ItemView {
                     ? [`Added ${notes} to shortcuts`, 'Added to shortcuts']
                     : [`Removed ${notes} from shortcuts`, 'Removed from shortcuts']
                 : add
-                  ? [`Pinned ${notes}`, 'Pinned']
-                  : [`Unpinned ${notes}`, 'Unpinned'];
+                    ? [`Pinned ${notes}`, 'Pinned']
+                    : [`Unpinned ${notes}`, 'Unpinned'];
         recordAction(
             this.app,
             title,
@@ -799,9 +803,9 @@ export class NoteTreeView extends ItemView {
         );
         const roots = parsedQuery
             ? this.store.roots.filter((root) =>
-                  root.kind === 'group' &&
-                  matchesSearchGroup(parsedQuery, root.group, groupIds),
-              )
+                root.kind === 'group' &&
+                matchesSearchGroup(parsedQuery, root.group, groupIds),
+            )
             : this.store.roots;
         const files = [
             ...new Map(

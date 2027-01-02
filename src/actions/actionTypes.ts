@@ -43,7 +43,11 @@ export type Selection =
     | { kind: UiTarget.Notes; notes: NoteRef[] };
 
 export type UiEnv = {
-    confirm?(title: string, message: string, folderPreview?: FolderMovePreview): Promise<boolean>;
+    confirm?(
+        title: string,
+        message: string,
+        folderPreview?: FolderMovePreview,
+    ): Promise<boolean | ReadonlySet<string>>;
     copyPath?(file: TFile, absolute: boolean): Promise<void>;
     sortMenuItems?(groupId: string): ActionMenuItem[];
     shortcuts?: {

@@ -35,21 +35,22 @@ export const reparentNotesAction: ActionDef = {
             selection.kind === UiTarget.Notes
                 ? selection.notes
                 : selection.kind === UiTarget.Note
-                  ? [selection.note]
-                  : [];
+                    ? [selection.note]
+                    : [];
         if (!canDrop(env.parentIndex, candidates, target, false)) {
             env.ui.notice('That move would create an invalid parent link');
             return;
         }
 
         const targetFolder = target.parent?.path ?? '';
-        const shouldMoveFiles =
+        const moveSelection =
             candidates.some(
-                (candidate) => (candidate.file.parent?.path ?? '') !== targetFolder,
+                (candidate) =>
+                    (candidate.file.parent?.path ?? '') !== targetFolder,
             ) &&
             (await env.ui.confirm?.(
-                'Move notes to parent folder?',
-                'Also move the selected notes into the same folder as their new parent?',
+                'Also move notes to parent folder?',
+                'The selected notes are currently in a different folder than their new parent. Do you want to move them to their parents\' folder?',
                 folderMovePreview(candidates.map((candidate) => candidate.file), target),
             ));
 
@@ -57,8 +58,8 @@ export const reparentNotesAction: ActionDef = {
             selection.kind === UiTarget.Notes
                 ? selection.notes
                 : selection.kind === UiTarget.Note
-                  ? [selection.note]
-                  : [];
+                    ? [selection.note]
+                    : [];
         const changes: Change[] = [];
         const success = await tryDrop(
             env.app,
@@ -66,9 +67,9 @@ export const reparentNotesAction: ActionDef = {
             target,
             false,
             env.parentKey,
-            shouldMoveFiles,
+            moveSelection ?? false,
             (note, parent) =>
-                env.ui.prepareParentChange?.(note, parent) ?? (() => {}),
+                env.ui.prepareParentChange?.(note, parent) ?? (() => { }),
             changes,
         );
         if (success) env.ui.onReparented?.(movedNotes, target);
