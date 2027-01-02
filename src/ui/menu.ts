@@ -4,8 +4,10 @@ import type { NoteRef } from '../core/notes';
 import { SORT_IDS, sortLabel, sortGroup, type SortId } from '../core/sorting';
 import {
     getAvailableActions,
+    MenuAction,
     performMenuAction,
     type Env,
+    type RegisteredAction,
     type Selection,
 } from '../actions/selection';
 import type { ActionMenuItem } from '../actions/actionTypes';
@@ -177,6 +179,25 @@ export function showMenu(
                 kind: UiTarget.Note,
                 note: { file: node.file, parent, groupId },
             };
+    const actions = getAvailableActions(selection, env);
+    const addAction = ({ id, definition }: RegisteredAction) => {
+        menu.addItem((item) => {
+          item.setTitle(
+              typeof definition.title === 'function'
+                  ? definition.title(selection, env)
+                  : definition.title,
+          ).setIcon(definition.icon);
+          if (definition.warning) item.setWarning(true);
+          if (definition.submenu) {
+              const submenu = (item as SubmenuItem).setSubmenu();
+              addMenuItems(submenu, definition.submenu(selection, env));
+              return;
+          }
+          item.onClick(() => {
+              void performMenuAction(id, selection, env);
+          });
+        });
+    };
     if (
         selection.kind === UiTarget.Group &&
         selection.groupId !== 'vault' &&
@@ -189,34 +210,20 @@ export function showMenu(
                 .setIcon('settings')
                 .onClick(() => env.ui.openGroupSettings?.(selection.groupId)),
         );
-        menu.addSeparator();
+        const renameIndex = actions.findIndex(({ id }) => id === MenuAction.Rename);
+        if (renameIndex !== -1) addAction(actions.splice(renameIndex, 1)[0]!);
+        if (actions.length) menu.addSeparator();
     }
-    const actions = getAvailableActions(selection, env);
     let previousSection: UiSection | undefined;
 
-    for (const { id, definition } of actions) {
+    for (const action of actions) {
         if (
             previousSection !== undefined &&
-            previousSection !== definition.section
+            previousSection !== action.definition.section
         )
             menu.addSeparator();
-        previousSection = definition.section;
-        menu.addItem((item) => {
-            item.setTitle(
-                typeof definition.title === 'function'
-                    ? definition.title(selection, env)
-                    : definition.title,
-            ).setIcon(definition.icon);
-            if (definition.warning) item.setWarning(true);
-            if (definition.submenu) {
-                const submenu = (item as SubmenuItem).setSubmenu();
-                addMenuItems(submenu, definition.submenu(selection, env));
-                return;
-            }
-            item.onClick(() => {
-                void performMenuAction(id, selection, env);
-            });
-        });
+        previousSection = action.definition.section;
+        addAction(action);
     }
 
     menu.showAtMouseEvent(event);

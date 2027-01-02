@@ -4,6 +4,10 @@ export interface BuiltinGroupSettings {
     sort?: SortId;
 }
 
+export interface ShortcutsGroupSettings extends BuiltinGroupSettings {
+    label?: string;
+}
+
 export interface CustomGroupSettings {
     id: string;
     label: string;
@@ -38,7 +42,7 @@ export interface NoteHierarchySettings {
     modifiedDateProperty: string;
     builtinGroups: {
         vault: BuiltinGroupSettings;
-        shortcuts: BuiltinGroupSettings;
+        shortcuts: ShortcutsGroupSettings;
     };
     groupSchemaVersion: number;
     customGroups: CustomGroupSettings[];

@@ -43,6 +43,17 @@ const second = file('Second', '2021-01-01', '2021-01-01', {
 const sorted = (group, files = [first, second]) =>
     [...files].sort(group.compare).map((note) => note.basename);
 
+test('shortcuts group uses its saved label without changing the vault label', () => {
+    const settings = {
+        ...DEFAULT_SETTINGS,
+        builtinGroups: { vault: {}, shortcuts: { label: 'Favorites' } },
+    };
+    const groups = createGroups(app, settings);
+    assert.equal(groups.shortcuts.label, 'Favorites');
+    assert.equal(groups.vault.label, 'Vault');
+    assert.equal(createGroups(app, DEFAULT_SETTINGS).shortcuts.label, 'Shortcuts');
+});
+
 test('date sorting defaults to file timestamps', () => {
     for (const [sort, expected] of [
         ['created-asc', ['First', 'Second']],

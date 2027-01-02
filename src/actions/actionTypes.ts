@@ -7,6 +7,7 @@ export enum MenuAction {
     Move = 'move',
     AssignFolder = 'assign-folder',
     ManageIcon = 'manage-icon',
+    Rename = 'rename',
     ChangeSort = 'change-sort',
     SearchGroup = 'search-group',
     ToggleShortcut = 'toggle-shortcut',
@@ -43,14 +44,17 @@ export type Selection =
     | { kind: UiTarget.Note; note: NoteRef }
     | { kind: UiTarget.Notes; notes: NoteRef[] };
 
+export type CopyPathFormat = 'vault' | 'system' | 'obsidian-url';
+
 export type UiEnv = {
     confirm?(
         title: string,
         message: string,
         folderPreview?: FolderMovePreview,
     ): Promise<boolean | ReadonlySet<string>>;
-    copyPath?(file: TFile, absolute: boolean): Promise<void>;
+    copyPath?(file: TFile, format: CopyPathFormat): Promise<void>;
     showInSystemExplorer?(file: TFile): void;
+    rename?(selection: Selection): void;
     sortMenuItems?(groupId: string): ActionMenuItem[];
     shortcuts?: {
         has(file: TFile): boolean;

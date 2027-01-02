@@ -15,6 +15,7 @@ Still, folders are not entirely useless. Therefore, Hierarchical Notes gives you
 - Advanced search
 - Add icons to notes with icon rules, or set one per note
 - Easily export notes and their attachments to a zip file
+- Rename notes and groups inline from their right-click menus (except the vault group)
 
 
 ## Set a parent
@@ -39,7 +40,7 @@ Per-note icons are read from and saved to the `icon` frontmatter property by def
 
 ## Undo actions
 
-Any action taken with the plugin (such as moving notes, changing icons, etc) is saved in the **Action History**, where you can see the last 100 actions and undo them if needed.
+Actions such as moving notes and changing icons are saved in the **Action History**, where you can see the last 100 actions and undo them if needed. Renames are not included.
 
 ## Bases filters
 Custom groups and icon rules use the Bases core plugin. Enable **Bases** under **Settings → Core plugins** and reload Hierarchical Notes. Select the edit button on a group or icon rule to configure its icon and Bases filters.
@@ -59,4 +60,4 @@ This project is 95% vibe coded. I threw together a design in Figma and started i
 I've used the following plugins religiously, and they have heavily influenced the design choices of this plugin.
 
 - [gr0grig/obsidian-virt-folder](https://github.com/gr0grig/obsidian-virt-folder)
-- [johansan/notebook-navigator](https://github.com/johansan/notebook-navigator).
+- [johansan/notebook-navigator](https://github.com/johansan/notebook-navigator)

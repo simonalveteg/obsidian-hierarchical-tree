@@ -25,6 +25,7 @@ const ROW_HEIGHT = 28;
 
 export interface TreeActions {
     onOpen: (file: TFile, newTab?: boolean) => void;
+    onRename: (node: TreeNode, name: string) => Promise<boolean>;
     onContextMenu: (
         node: TreeNode,
         parent: TFile | null,
@@ -244,6 +245,10 @@ function GroupTree({
         range: Parameters<typeof defaultRangeExtractor>[0],
     ) => {
         const indexes = new Set(defaultRangeExtractor(range));
+        const renameIndex = store.renamingKey === null
+            ? undefined
+            : itemIndexes.get(store.renamingKey);
+        if (renameIndex !== undefined) indexes.add(renameIndex);
         for (const index of [...indexes]) {
             if (index >= items.length) continue;
             const item = items[index];
@@ -360,6 +365,65 @@ function GroupTree({
                 );
             })}
         </div>
+    );
+}
+
+function RenameInput({
+    node,
+    store,
+    actions,
+}: {
+    node: TreeNode;
+    store: TreeStore;
+    actions: TreeActions;
+}) {
+    const initialName = nodeLabel(node);
+    const [name, setName] = useState(initialName);
+    const input = useRef<HTMLInputElement>(null);
+    const submitting = useRef(false);
+    useEffect(() => {
+        input.current?.focus();
+        input.current?.select();
+    }, []);
+    const cancel = () => {
+        if (!submitting.current && store.renamingKey === node.key)
+            store.renamingKey = null;
+    };
+    const submit = async () => {
+        if (submitting.current || store.renamingKey !== node.key) return;
+        const next = name.trim();
+        if (next === initialName) {
+            cancel();
+            return;
+        }
+        submitting.current = true;
+        const success = await actions.onRename(node, next);
+        submitting.current = false;
+        if (store.renamingKey !== node.key) return;
+        if (success) store.renamingKey = null;
+        else input.current?.focus();
+    };
+    return (
+        <input
+            ref={input}
+            className="note-tree-rename"
+            aria-label={node.kind === 'group' ? 'Group name' : 'Note name'}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            onClick={(event) => event.stopPropagation()}
+            onMouseDown={(event) => event.stopPropagation()}
+            onKeyDown={(event) => {
+                event.stopPropagation();
+                if (event.key === 'Enter') {
+                    event.preventDefault();
+                    void submit();
+                } else if (event.key === 'Escape') {
+                    event.preventDefault();
+                    cancel();
+                }
+            }}
+            onBlur={() => void submit()}
+        />
     );
 }
 
@@ -534,7 +598,7 @@ function TreeRow({
                 style={
                     { '--level': level, pointerEvents: 'auto' } as CSSProperties
                 }
-                draggable={file !== null && file.extension === 'md' && dragAndDropEnabled}
+                draggable={store.renamingKey !== node.key && file !== null && file.extension === 'md' && dragAndDropEnabled}
             >
                 {item.isFolder() ? (
                     <span
@@ -557,11 +621,13 @@ function TreeRow({
                         className="note-tree-user-icon note-tree-icon"
                     />
                 )}
-                <span
-                    className={`note-tree-name${level === 0 ? ' is-bold' : ''}`}
-                >
-                    {nodeLabel(node)}
-                </span>
+                {store.renamingKey === node.key ? (
+                    <RenameInput node={node} store={store} actions={actions} />
+                ) : (
+                    <span className={`note-tree-name${level === 0 ? ' is-bold' : ''}`}>
+                        {nodeLabel(node)}
+                    </span>
+                )}
                 {node.kind === 'file' && node.pinned && (
                     <span title="Pinned" aria-label="Pinned">
                         <Icon name="pin" className="note-tree-icon" />

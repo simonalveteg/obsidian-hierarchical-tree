@@ -63,6 +63,7 @@ export class TreeStore {
     selectedPath: string | null = null;
     selectedKey: string | null = null;
     selectedNotes: { key: string; note: NoteRef }[] = [];
+    renamingKey: string | null = null;
     revealRevision = 0;
     scrollToSelection = true;
     private selectionAnchorKey: string | null = null;

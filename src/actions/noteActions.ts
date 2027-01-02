@@ -1,5 +1,5 @@
 import { FileSystemAdapter, Platform, type TFile } from 'obsidian';
-import { UiSection, UiTarget, type ActionDef, type Env, type Selection } from './actionTypes';
+import { UiSection, UiTarget, type ActionDef, type CopyPathFormat, type Env, type Selection } from './actionTypes';
 import { getSelectedSubtreeFiles } from './selectedNotes';
 import { describeNotes, noteActionNotice } from './notices';
 import { deleteChange } from './changes';
@@ -38,28 +38,33 @@ function getSelectionFiles(selection: Selection): TFile[] {
 }
 
 export const copyPathAction: ActionDef = {
-    title: 'Copy',
+    title: 'Copy path',
     icon: 'clipboard',
     section: UiSection.Copy,
     submenu: (selection, env) => {
         if (selection.kind !== UiTarget.Note) return [];
         return [
             {
-                title: 'path from vault folder',
+                title: 'from vault folder',
                 icon: 'vault',
-                run: () => env.ui.copyPath?.(selection.note.file, false),
+                run: () => env.ui.copyPath?.(selection.note.file, 'vault'),
             },
             {
-                title: 'path from system root',
+                title: 'from system root',
                 icon: 'hard-drive',
-                run: () => env.ui.copyPath?.(selection.note.file, true),
+                run: () => env.ui.copyPath?.(selection.note.file, 'system'),
+            },
+            {
+                title: 'as Obsidian URL',
+                icon: 'link',
+                run: () => env.ui.copyPath?.(selection.note.file, 'obsidian-url'),
             },
         ];
     },
     applies: (selection) => selection.kind === UiTarget.Note,
     async run(selection, env) {
         if (selection.kind === UiTarget.Note)
-            await env.ui.copyPath?.(selection.note.file, false);
+            await env.ui.copyPath?.(selection.note.file, 'vault');
     },
 };
 
@@ -77,19 +82,21 @@ export const showInSystemExplorerAction: ActionDef = {
 
 export async function copyNotePath(
     file: TFile,
-    absolute: boolean,
+    format: CopyPathFormat,
     app: import('obsidian').App,
     notice: (message: string) => void,
 ): Promise<void> {
     try {
         let path = file.path;
-        if (absolute) {
+        if (format === 'system') {
             const adapter = app.vault.adapter;
             if (!(adapter instanceof FileSystemAdapter)) {
                 notice('System paths are unavailable for this vault');
                 return;
             }
             path = adapter.getFullPath(file.path);
+        } else if (format === 'obsidian-url') {
+            path = `obsidian://open?vault=${encodeURIComponent(app.vault.getName())}&file=${encodeURIComponent(file.path)}`;
         }
         await navigator.clipboard.writeText(path);
         notice(noteActionNotice('Path copied for', [file.path]));

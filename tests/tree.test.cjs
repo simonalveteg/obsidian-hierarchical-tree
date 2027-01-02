@@ -107,6 +107,71 @@ function file(name, children = []) {
     };
 }
 
+test('context menu rename edits the tree row, commits and cancels without opening notes', async () => {
+    const note = file('Original');
+    const group = {
+        kind: 'group', key: 'group:test',
+        group: { id: 'test', label: 'Group' }, children: [note], icon: null,
+    };
+    const store = new TreeStore();
+    store.roots = [group];
+    store.expanded.add(group.key);
+    const renamed = [];
+    let opened = 0;
+    let succeeds = true;
+    const actions = {
+        onOpen: () => { opened++; },
+        onContextMenu: (node) => { store.renamingKey = node.key; },
+        onRename: async (node, name) => { renamed.push([node, name]); return succeeds; },
+        prepareDrag: (notes) => notes,
+        canDrop: () => false,
+        tryDrop: async () => false,
+    };
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () => root.render(React.createElement(Tree, { store, groupId: 'test', actions })));
+    const row = (key) => [...container.querySelectorAll('.note-tree-item')]
+        .find((element) => element.dataset.key === key);
+    const start = async (key) => {
+        await act(async () => row(key).dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true })));
+        return row(key).querySelector('input');
+    };
+    const change = async (input, value) => {
+        await act(async () => {
+            Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, value);
+            input.dispatchEvent(new window.Event('input', { bubbles: true }));
+        });
+    };
+    let input = await start(note.key);
+    assert.equal(document.activeElement, input);
+    assert.equal(input.value, 'Original');
+    await change(input, 'Updated');
+    await act(async () => input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+    assert.deepEqual(renamed, [[note, 'Updated']]);
+    assert.equal(row(note.key).querySelector('input'), null);
+    assert.equal(opened, 0);
+
+    input = await start(group.key);
+    await change(input, 'Cancelled');
+    await act(async () => input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    assert.equal(row(group.key).querySelector('input'), null);
+    assert.equal(renamed.length, 1);
+
+    succeeds = false;
+    input = await start(group.key);
+    await change(input, 'Projects');
+    await act(async () => input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+    assert.equal(row(group.key).querySelector('input'), input);
+    assert.equal(document.activeElement, input);
+    succeeds = true;
+    await act(async () => input.blur());
+    assert.deepEqual(renamed.slice(1), [[group, 'Projects'], [group, 'Projects']]);
+    assert.equal(row(group.key).querySelector('input'), null);
+    await act(async () => root.unmount());
+    container.remove();
+});
+
 test('non-Markdown entries show their extension, open normally and cannot be dragged', async () => {
     const image = {
         ...file('image'),

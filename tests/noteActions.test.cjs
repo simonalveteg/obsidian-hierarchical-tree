@@ -48,8 +48,31 @@ new Function('require', 'module', 'exports', transformed.code)(
     compiled.exports,
 );
 
-const { copyNotePath, showInSystemExplorer, showInSystemExplorerAction } =
+const { copyNotePath, copyPathAction, showInSystemExplorer, showInSystemExplorerAction } =
     compiled.exports;
+
+test('copy path action routes each submenu option and defaults to the vault path', async () => {
+    const file = { path: 'Folder/A.md' };
+    const selection = { kind: 'note', note: { file } };
+    const calls = [];
+    const env = { ui: { copyPath: async (...args) => calls.push(args) } };
+
+    assert.equal(copyPathAction.title, 'Copy path');
+    const items = copyPathAction.submenu(selection, env);
+    assert.deepEqual(items.map((item) => item.title), [
+        'vault folder',
+        'system root',
+        'as Obsidian URL',
+    ]);
+    for (const item of items) await item.run();
+    await copyPathAction.run(selection, env);
+    assert.deepEqual(calls, [
+        [file, 'vault'],
+        [file, 'system'],
+        [file, 'obsidian-url'],
+        [file, 'vault'],
+    ]);
+});
 
 test('show-in-system-explorer action is hidden outside desktop apps', () => {
     const selection = { kind: 'note', note: { file: { path: 'A.md' } } };
@@ -79,13 +102,33 @@ test('copyNotePath uses the adapter full path for absolute paths', async () => {
 
     await copyNotePath(
         { path: 'A.md' },
-        true,
+        'system',
         app,
         (message) => notices.push(message),
     );
 
     assert.deepEqual(written, ['C:\\\\Vault\\\\A.md']);
     assert.deepEqual(notices, ['Path copied for A.md']);
+});
+
+test('copyNotePath encodes vault name and full note path in Obsidian URLs', async () => {
+    const written = [];
+    Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: { clipboard: { writeText: async (path) => written.push(path) } },
+    });
+    const notices = [];
+    const app = { vault: { getName: () => 'My vault & #1' } };
+    const file = { path: 'Folder/Notes #1 & café.md' };
+
+    await copyNotePath(file, 'obsidian-url', app, (message) => notices.push(message));
+    await copyNotePath(file, 'vault', app, (message) => notices.push(message));
+
+    assert.deepEqual(written, [
+        'obsidian://open?vault=My%20vault%20%26%20%231&file=Folder%2FNotes%20%231%20%26%20caf%C3%A9.md',
+        file.path,
+    ]);
+    assert.deepEqual(notices, [`Path copied for ${file.path}`, `Path copied for ${file.path}`]);
 });
 
 test('showInSystemExplorer reveals the full file path', () => {

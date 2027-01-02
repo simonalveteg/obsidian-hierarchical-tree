@@ -848,6 +848,14 @@
     font-size: var(--font-ui-small);
 }
 
+.note-tree-rename {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 24px;
+    font-size: var(--font-ui-small);
+    user-select: text;
+}
+
 .note-tree-row.is-search-context .note-tree-name {
     color: var(--text-muted);
 }

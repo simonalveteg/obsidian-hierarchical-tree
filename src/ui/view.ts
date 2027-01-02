@@ -252,10 +252,10 @@ export class NoteTreeView extends ItemView {
                         },
                         confirm: (title, message, preview) =>
                             confirmModal(this.app, title, message, undefined, undefined, preview),
-                        copyPath: (file, absolute) =>
+                        copyPath: (file, format) =>
                             copyNotePath(
                                 file,
-                                absolute,
+                                format,
                                 this.app,
                                 (message) => new Notice(message),
                             ),
@@ -263,6 +263,7 @@ export class NoteTreeView extends ItemView {
                             showInSystemExplorer(file, this.app, (message) =>
                                 new Notice(message),
                             ),
+                        rename: () => { this.store.renamingKey = node.key; },
                         pickFiles: async () => {
                             const file = await pickNote(this.app);
                             return file ? [file] : [];
@@ -334,6 +335,16 @@ export class NoteTreeView extends ItemView {
                     env,
                     this.store.selectedNotes,
                 );
+            },
+            onRename: async (node: TreeNode, name: string) => {
+                try {
+                    await this.renameNode(node, name);
+                    return true;
+                } catch (error) {
+                    console.error('Renaming failed', error);
+                    new Notice(error instanceof Error ? error.message : 'Could not rename');
+                    return false;
+                }
             },
             prepareDrag: (candidates: NoteRef[]) =>
                 topLevelNotes(this.parentIndex, candidates),
@@ -485,6 +496,41 @@ export class NoteTreeView extends ItemView {
                 console.error('Could not save auto-reveal setting', error);
                 new Notice('Could not save auto-reveal setting');
             });
+    }
+
+    private async renameNode(node: TreeNode, name: string): Promise<void> {
+        if (!name) throw new Error('Enter a name');
+        if (node.kind === 'file') {
+            const file = node.file;
+            if (/[\\/]/.test(name) || name === '.' || name === '..')
+                throw new Error('Enter a valid file name');
+            const filename = file.extension === 'md' ? `${name}.md` : name;
+            const folder = file.path.slice(0, file.path.lastIndexOf('/') + 1);
+            const path = `${folder}${filename}`;
+            const existing = this.app.vault.getAbstractFileByPath(path);
+            if (existing && existing !== file)
+                throw new Error(`A file already exists at ${path}`);
+            await this.app.fileManager.renameFile(file, path);
+            return;
+        }
+        const groupId = node.group.id;
+        if (groupId === 'vault') throw new Error('The vault group cannot be renamed');
+        const settings = groupId === 'shortcuts'
+            ? this.settings.builtinGroups.shortcuts
+            : this.settings.customGroups.find((candidate) => candidate.id === groupId);
+        if (!settings) throw new Error('Group is no longer available');
+        const previous = settings.label;
+        settings.label = name;
+        try {
+            await this.saveSettings();
+        } catch (error) {
+            settings.label = previous;
+            throw error;
+        }
+        const views = new Set<NoteTreeView>([this]);
+        for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_NOTE_TREE))
+            if (leaf.view instanceof NoteTreeView) views.add(leaf.view);
+        for (const view of views) view.refreshFromSettings();
     }
 
     async onClose() {

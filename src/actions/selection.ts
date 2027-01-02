@@ -12,6 +12,7 @@ import {
     showInSystemExplorerAction,
 } from './noteActions';
 import { downloadZipAction } from './exportNotes';
+import { renameAction } from './rename';
 
 import type { ActionDef, Env, Selection } from './actionTypes';
 import { MenuAction } from './actionTypes';
@@ -36,6 +37,7 @@ const ACTIONS: RegisteredAction[] = [
     { id: MenuAction.CreateNote, definition: createNoteAction },
     { id: MenuAction.Move, definition: reparentNotesAction },
     { id: MenuAction.AssignFolder, definition: assignFolderAction },
+    { id: MenuAction.Rename, definition: renameAction },
     { id: MenuAction.ManageIcon, definition: manageIconAction },
     { id: MenuAction.ChangeSort, definition: changeSortAction },
     { id: MenuAction.SearchGroup, definition: searchGroupAction },

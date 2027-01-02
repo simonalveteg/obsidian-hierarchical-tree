@@ -53,7 +53,9 @@ export function createGroups(
         shortcuts: settings.showShortcuts
             ? new TreeGroup(
                   'shortcuts',
-                  'Shortcuts',
+                  typeof builtinGroups.shortcuts.label === 'string'
+                      ? builtinGroups.shortcuts.label.trim() || 'Shortcuts'
+                      : 'Shortcuts',
                   'bookmark',
                   undefined,
                   getComparator(
