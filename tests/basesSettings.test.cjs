@@ -168,12 +168,12 @@ test('property settings show placeholders and persist custom and default values'
 test('group and icon popups persist filters and release their editors on close', async () => {
     const listeners = new Set();
     const states = new Map([
-        ['group:group', { paths: new Set(['a.md']), error: null, pending: false }],
+        ['group:group', { paths: new Set(['a.md', 'image.png']), error: null, pending: false }],
         ['icon:rule', { paths: new Set(), error: 'Invalid formula', pending: false }],
     ]);
-    const files = [{ path: 'a.md', parent: { path: '' } }];
+    const files = [{ path: 'a.md', parent: { path: '' } }, { path: 'image.png', parent: { path: '' } }];
     const app = {
-        vault: { ...events(), getMarkdownFiles: () => files },
+        vault: { ...events(), getMarkdownFiles: () => files, getFiles: () => files },
         metadataCache: { ...events(), getFileCache: () => null },
         workspace: { getLeavesOfType: () => [] },
     };
@@ -210,7 +210,7 @@ test('group and icon popups persist filters and release their editors on close',
     container.querySelectorAll('.note-hierarchy-group-edit')[0].click();
     await new Promise((resolve) => window.setTimeout(resolve, 5));
     let modal = document.body.lastElementChild;
-    assert.match(modal.querySelector('.note-hierarchy-filter-count').textContent, /1 direct match/);
+    assert.match(modal.querySelector('.note-hierarchy-filter-count').textContent, /2 direct matches/);
     assert.equal(modal.querySelector('details').hidden, true);
     const name = modal.querySelector('.note-hierarchy-group-name-input');
     assert.equal(name.parentElement, modal.querySelector('.note-hierarchy-group-icon-button').parentElement);
@@ -373,7 +373,7 @@ test('list counts follow group membership and rule queries and release observers
         },
         getFirstLinkpathDest(link) { return byPath.get(link); },
     };
-    const vault = { ...events(), getMarkdownFiles: () => files };
+    const vault = { ...events(), getMarkdownFiles: () => files, getFiles: () => files };
     const app = { vault, metadataCache, workspace: { getLeavesOfType: () => [] } };
     const settings = {
         parentKey: 'up',
@@ -406,35 +406,53 @@ test('list counts follow group membership and rule queries and release observers
     const wait = () => new Promise((resolve) => window.setTimeout(resolve, 70));
     const count = (id) => container.querySelector(`[data-item-id="${id}"] .note-hierarchy-item-count`);
     await wait();
-    assert.equal(count('group').textContent, '4 notes');
-    assert.equal(count('all').textContent, '6 notes');
+    assert.equal(count('group').textContent, '4 files');
+    assert.equal(count('all').textContent, '6 files');
     assert.equal(count('rule').textContent, '2 matches');
     assert.equal(count('group').hidden, false);
     assert.equal(listeners.size, 1);
     assert.equal(metadataCache.count(), 2);
     assert.equal(vault.count(), 3);
 
+    const image = { path: 'image.png', extension: 'png', parent: { path: '' } };
+    const hiddenImage = { path: 'hidden.png', extension: 'png', parent: { path: 'private' } };
+    files.push(image, hiddenImage);
+    for (const id of ['group:group', 'group:all', 'icon:rule']) {
+        states.get(id).paths.add(image.path);
+        states.get(id).paths.add(hiddenImage.path);
+    }
+    notify();
+    await wait();
+    assert.equal(count('group').textContent, '5 files');
+    assert.equal(count('all').textContent, '8 files');
+    assert.equal(count('rule').textContent, '4 matches');
+    files.splice(files.indexOf(image), 2);
+    for (const id of ['group:group', 'group:all', 'icon:rule']) {
+        states.get(id).paths.delete(image.path);
+        states.get(id).paths.delete(hiddenImage.path);
+    }
+
     settings.customGroups[0].includeDescendants = false;
     notify();
     await wait();
-    assert.equal(count('group').textContent, '2 notes');
+    assert.equal(count('group').textContent, '2 files');
     settings.customGroups[0].includeDescendants = true;
     parents.set('child.md', []);
     metadataCache.emit('changed');
     await wait();
-    assert.equal(count('group').textContent, '2 notes');
-    assert.equal(count('all').textContent, '4 notes');
+    assert.equal(count('group').textContent, '2 files');
+    assert.equal(count('all').textContent, '4 files');
 
     files.splice(files.findIndex((file) => file.path === 'hiddenChild.md'), 1);
     vault.emit('delete');
     await wait();
-    assert.equal(count('all').textContent, '3 notes');
+    assert.equal(count('all').textContent, '3 files');
 
     states.set('group:group', { paths: new Set(), error: null, pending: false });
     states.set('icon:rule', { paths: new Set(), error: null, pending: false });
     notify();
     await wait();
-    assert.equal(count('group').textContent, '0 notes');
+    assert.equal(count('group').textContent, '0 files');
     assert.equal(count('rule').textContent, '0 matches');
 
     states.set('group:group', { paths: new Set(['a.md']), error: null, pending: true });

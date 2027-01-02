@@ -7,7 +7,12 @@ export const manageIconAction: ActionDef = {
     title: 'Manage icon',
     icon: 'image',
     section: UiSection.Edit,
-    applies: (selection) => selection.kind !== UiTarget.Group,
+    applies: (selection) =>
+        selection.kind === UiTarget.Note
+            ? selection.note.file.extension === 'md'
+            : selection.kind === UiTarget.Notes &&
+              selection.notes.length > 0 &&
+              selection.notes.every((note) => note.file.extension === 'md'),
     run: (selection, env) => {
         const roots =
             selection.kind === UiTarget.Note

@@ -37,6 +37,7 @@ const file = {
     path: 'Projects/Alpha plan.md',
     name: 'Alpha plan.md',
     basename: 'Alpha plan',
+    extension: 'md',
 };
 const metadata = {
     tags: ['#project/active', '#personal'],
@@ -267,7 +268,7 @@ test('a title search produces a hierarchical result and focuses the match', asyn
     const node = (name, children = []) => ({
         kind: 'file',
         key: name,
-        file: { path: `${name}.md`, basename: name },
+        file: { path: `${name}.md`, basename: name, name: `${name}.md`, extension: 'md' },
         children,
         icon: null,
     });
@@ -403,6 +404,29 @@ test('a title search produces a hierarchical result and focuses the match', asyn
         assert.deepEqual([...view.store.searchResults.keys()], ['other']);
         assert.equal(view.searchStatus.textContent, '2 matching notes');
         assert.equal(reads, 0);
+
+        const image = { ...node('Blueprint'), file: {
+            path: 'Blueprint.png', name: 'Blueprint.png', basename: 'Blueprint', extension: 'png',
+        } };
+        view.store.roots = [{ ...group, group: { id: 'test', label: 'Test' }, children: [image] }];
+        let binaryReads = 0;
+        view.app.vault.cachedRead = async () => { binaryReads++; throw new Error('Cannot read binary file as text'); };
+        view.handleSearchChange('Blueprint', true);
+        await view.runSearch(view.searchRequestId);
+        assert.deepEqual(view.store.searchResults.get('test').filter(({ matched }) => matched).map(({ node }) => node.file.path), ['Blueprint.png']);
+        view.handleSearchChange('missing', true);
+        await view.runSearch(view.searchRequestId);
+        assert.equal(view.store.searchResults.get('test').length, 0);
+        assert.equal(binaryReads, 0);
+        view.handleSearchChange('file:png', true);
+        await view.runSearch(view.searchRequestId);
+        assert.deepEqual(view.store.searchResults.get('test').filter(({ matched }) => matched).map(({ node }) => node.file.path), ['Blueprint.png']);
+        view.handleSearchChange('Blueprint.png', true);
+        await view.runSearch(view.searchRequestId);
+        assert.deepEqual(view.store.searchResults.get('test').filter(({ matched }) => matched).map(({ node }) => node.file.path), ['Blueprint.png']);
+        view.handleSearchChange('group:test Blueprint.png', true);
+        await view.runSearch(view.searchRequestId);
+        assert.deepEqual(view.store.searchResults.get('test').filter(({ matched }) => matched).map(({ node }) => node.file.path), ['Blueprint.png']);
 
         view.handleSearchChange('group:missing', true);
         await view.runSearch(view.searchRequestId);

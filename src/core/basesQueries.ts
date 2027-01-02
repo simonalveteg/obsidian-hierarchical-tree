@@ -105,7 +105,6 @@ export class NotesBasesView extends BasesView {
             controllerSinks.get(key)?.(this.controller);
             sinks.get(key)?.(new Set(
                 this.data.data
-                    .filter((entry) => entry.file.extension === 'md')
                     .map((entry) => entry.file.path),
             ));
         }

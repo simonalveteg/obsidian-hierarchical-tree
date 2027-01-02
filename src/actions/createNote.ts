@@ -11,7 +11,7 @@ export const createNoteAction: ActionDef = {
     applies(selection) {
         return (
             (selection.kind === UiTarget.Group && selection.groupId === 'vault') ||
-            selection.kind === UiTarget.Note
+            (selection.kind === UiTarget.Note && selection.note.file.extension === 'md')
         );
     },
 

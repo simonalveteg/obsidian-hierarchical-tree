@@ -111,7 +111,7 @@ const obsidian = {
 const bundled = esbuild.buildSync({
     stdin: {
         contents:
-            "export { confirmModal } from './src/ui/ConfirmModal'; export { pickNote } from './src/ui/filePicker'; export { reparentNotesAction, tryDrop } from './src/actions/reparent'; export { UiTarget } from './src/actions/actionTypes';",
+            "export { confirmModal } from './src/ui/ConfirmModal'; export { pickNote } from './src/ui/filePicker'; export { reparentNotesAction, canDrop, tryDrop } from './src/actions/reparent'; export { createNoteAction } from './src/actions/createNote'; export { manageIconAction } from './src/actions/manageIcon'; export { UiTarget } from './src/actions/actionTypes';",
         resolveDir: process.cwd(),
         loader: 'ts',
     },
@@ -128,7 +128,25 @@ new Function('require', 'module', 'exports', bundled.outputFiles[0].text)(
     compiled,
     compiled.exports,
 );
-const { confirmModal, pickNote, reparentNotesAction, tryDrop, UiTarget } = compiled.exports;
+const { confirmModal, pickNote, reparentNotesAction, canDrop, tryDrop, createNoteAction, manageIconAction, UiTarget } = compiled.exports;
+
+test('frontmatter actions and hierarchy drops reject non-Markdown files and mixed selections', () => {
+    const markdown = { file: { path: 'note.md', extension: 'md' }, parent: null, groupId: 'test' };
+    const image = { file: { path: 'image.png', extension: 'png' }, parent: null, groupId: 'test' };
+    const other = { path: 'other.md', extension: 'md' };
+    const mixed = { kind: UiTarget.Notes, notes: [markdown, image] };
+    for (const action of [reparentNotesAction, manageIconAction]) {
+        assert.equal(action.applies({ kind: UiTarget.Note, note: image }), false);
+        assert.equal(action.applies(mixed), false);
+        assert.equal(action.applies({ kind: UiTarget.Note, note: markdown }), true);
+    }
+    assert.equal(createNoteAction.applies({ kind: UiTarget.Note, note: image }), false);
+    assert.equal(createNoteAction.applies({ kind: UiTarget.Note, note: markdown }), true);
+    assert.equal(canDrop(new Map(), [image], other, false), false);
+    assert.equal(canDrop(new Map(), [markdown, image], other, false), false);
+    assert.equal(canDrop(new Map(), [markdown], image.file, false), false);
+    assert.equal(canDrop(new Map(), [markdown], other, false), true);
+});
 
 test('shows source and destination and preserves cancellation', async () => {
     const result = confirmModal(
@@ -216,10 +234,11 @@ test('allows excluding individual notes from a folder move', async () => {
 });
 
 test('change-parent action passes only notes outside the destination to confirmation', async () => {
-    const target = { path: 'Target/parent.md', parent: { path: 'Target' } };
+    const target = { path: 'Target/parent.md', extension: 'md', parent: { path: 'Target' } };
     const note = (path, folder) => ({
         file: {
             path,
+            extension: 'md',
             basename: path.split('/').pop().replace(/\.md$/, ''),
             parent: { path: folder },
         },
@@ -266,10 +285,11 @@ test('change-parent action passes only notes outside the destination to confirma
 });
 
 test('change-parent moves only notes selected in the folder confirmation', async () => {
-    const target = { path: 'Target/parent.md', parent: { path: 'Target' } };
+    const target = { path: 'Target/parent.md', extension: 'md', parent: { path: 'Target' } };
     const notes = ['One/a.md', 'Two/b.md'].map((path) => ({
         file: {
             path,
+            extension: 'md',
             name: path.split('/').pop(),
             parent: { path: path.split('/')[0] },
         },
@@ -307,9 +327,9 @@ test('change-parent moves only notes selected in the folder confirmation', async
 });
 
 test('change-parent action reports a successful reparent to the view', async () => {
-    const target = { path: 'Target/parent.md', parent: { path: 'Target' } };
+    const target = { path: 'Target/parent.md', extension: 'md', parent: { path: 'Target' } };
     const note = {
-        file: { path: 'Target/note.md', parent: { path: 'Target' } },
+        file: { path: 'Target/note.md', extension: 'md', parent: { path: 'Target' } },
         parent: null,
         groupId: 'test',
     };
@@ -334,9 +354,9 @@ test('change-parent action reports a successful reparent to the view', async () 
 });
 
 test('change-parent action uses the note chosen after the picker closes', async () => {
-    const target = { path: 'Target/parent.md', parent: { path: 'Target' } };
+    const target = { path: 'Target/parent.md', extension: 'md', parent: { path: 'Target' } };
     const note = {
-        file: { path: 'Target/note.md', parent: { path: 'Target' } },
+        file: { path: 'Target/note.md', extension: 'md', parent: { path: 'Target' } },
         parent: null,
         groupId: 'test',
     };

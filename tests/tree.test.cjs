@@ -101,11 +101,44 @@ function file(name, children = []) {
     return {
         kind: 'file',
         key: `group:test/${name}`,
-        file: { path: `${name}.md`, basename: name },
+        file: { path: `${name}.md`, basename: name, name: `${name}.md`, extension: 'md' },
         children,
         icon: null,
     };
 }
+
+test('non-Markdown entries show their extension, open normally and cannot be dragged', async () => {
+    const image = {
+        ...file('image'),
+        file: { path: 'image.png', name: 'image.png', basename: 'image', extension: 'png' },
+    };
+    const group = {
+        kind: 'group', key: 'group:test',
+        group: { id: 'test', label: 'Test' }, children: [image], icon: null,
+    };
+    const store = new TreeStore();
+    store.roots = [group];
+    store.expanded.add(group.key);
+    let opened;
+    const actions = {
+        onOpen: (file) => { opened = file; },
+        onContextMenu: () => {},
+        prepareDrag: (notes) => notes,
+        canDrop: () => false,
+        tryDrop: async () => false,
+    };
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () => root.render(React.createElement(Tree, { store, groupId: 'test', actions })));
+    const row = container.querySelector(`[data-key="${image.key}"] .note-tree-row`);
+    assert.match(row.textContent, /image\.png/);
+    assert.equal(row.draggable, false);
+    await act(async () => row.dispatchEvent(new window.MouseEvent('click', { bubbles: true })));
+    assert.equal(opened, image.file);
+    await act(async () => root.unmount());
+    container.remove();
+});
 
 test('search preserves all matching occurrences, ancestors, and descendants', () => {
     const shared = { path: 'Match.md', basename: 'Match' };

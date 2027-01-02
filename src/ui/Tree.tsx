@@ -534,7 +534,7 @@ function TreeRow({
                 style={
                     { '--level': level, pointerEvents: 'auto' } as CSSProperties
                 }
-                draggable={file !== null && dragAndDropEnabled}
+                draggable={file !== null && file.extension === 'md' && dragAndDropEnabled}
             >
                 {item.isFolder() ? (
                     <span

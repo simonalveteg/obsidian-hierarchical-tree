@@ -169,7 +169,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             return element.hidden || !state ? [] : [{ group, element, state }];
         });
         if (readyGroups.length) {
-            const files = this.app.vault.getMarkdownFiles();
+            const files = this.app.vault.getFiles();
             const visibleFiles = readyGroups.some(({ group }) => !group.ignoreGlobalFilters)
                 ? files.filter((file) => !isNoteHidden(
                     this.app, file,
@@ -178,7 +178,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                 ))
                 : files;
             const parentIndex: ParentIndex = readyGroups.some(({ group }) => group.includeDescendants)
-                ? buildParentIndex(this.app, files, this.plugin.settings.parentKey)
+                ? buildParentIndex(this.app, files.filter((file) => file.extension === 'md'), this.plugin.settings.parentKey)
                 : new Map<string, TFile[]>();
             for (const { group, element, state } of readyGroups) {
                 const candidates = group.ignoreGlobalFilters ? files : visibleFiles;
@@ -186,7 +186,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
                 const count = groupIncludedPaths(
                     candidates, matches, parentIndex, group.includeDescendants ?? false,
                 ).size;
-                element.setText(`${count} ${count === 1 ? 'note' : 'notes'}`);
+                element.setText(`${count} ${count === 1 ? 'file' : 'files'}`);
             }
         }
         for (const rule of this.plugin.settings.iconRules) {
@@ -825,7 +825,7 @@ export class NoteHierarchySettingTab extends PluginSettingTab {
             } else if (state.pending) {
                 status.setText('Running query...');
             } else {
-                const files = this.app.vault.getMarkdownFiles().filter((file) =>
+                const files = this.app.vault.getFiles().filter((file) =>
                     state.paths.has(file.path) && (!group || group.ignoreGlobalFilters ||
                         !isNoteHidden(this.app, file,
                             this.plugin.settings.includedFolders, this.plugin.settings.includedTags,

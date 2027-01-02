@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const esbuild = require('esbuild');
+const fs = require('node:fs');
 
 const bundled = esbuild.buildSync({
     stdin: {
@@ -87,4 +88,79 @@ test('tree construction reuses all-notes orphan paths without changing results',
     const actual = buildRoots({}, visibleFiles, index, new Map(), groups, allFiles, orphans);
     assert.deepEqual(actual, expected);
     assert.ok(index.reads < originalReads);
+});
+
+test('view refresh resolves matching non-Markdown files and preserves shortcuts', () => {
+    class TFile {
+        constructor(path) {
+            this.path = path;
+            this.name = path;
+            this.extension = path.split('.').pop();
+            this.basename = path.slice(0, -this.extension.length - 1);
+            this.stat = { ctime: 0, mtime: 0 };
+            this.parent = { path: '' };
+        }
+    }
+    const markdown = new TFile('note.md');
+    const image = new TFile('image.png');
+    let paths = new Set([image.path]);
+    const compare = (a, b) => a.path.localeCompare(b.path);
+    const group = {
+        id: 'group', label: 'Group', icon: null, compare,
+        filter: (file) => paths.has(file.path),
+    };
+    const groups = {
+        shortcuts: { id: 'shortcuts', label: 'Shortcuts', icon: null, compare },
+        shortcutPaths: [image.path], pinnedPaths: [],
+        vault: { id: 'vault', label: 'Vault', icon: null, compare },
+        custom: [group],
+    };
+    const viewModule = { exports: {} };
+    const viewCode = esbuild.transformSync(
+        fs.readFileSync('src/ui/view.ts', 'utf8'),
+        { loader: 'ts', format: 'cjs' },
+    ).code;
+    new Function('require', 'module', 'exports', viewCode)(
+        (name) => ({
+            obsidian: { ItemView: class {}, TFile },
+            '../core/tree': {
+                buildRoots,
+                collectFiles: (node) => [
+                    ...(node.kind === 'file' ? [node.file] : []),
+                    ...node.children.flatMap(function collect(child) {
+                        return [...(child.kind === 'file' ? [child.file] : []), ...child.children.flatMap(collect)];
+                    }),
+                ],
+            },
+            '../core/notes': { buildParentIndex: () => new Map(), findOrphanPaths },
+            '../core/exclusions': { isNoteHidden },
+            './icons': { frontmatterIcon: () => null },
+            '../core/iconRules': { resolveRuleIcon: () => null },
+        })[name] ?? {},
+        viewModule,
+        viewModule.exports,
+    );
+    const view = {
+        app: { vault: {
+            getMarkdownFiles: () => [markdown],
+            getAbstractFileByPath: (path) => path === image.path ? image : null,
+        } },
+        settings: {
+            shortcuts: [image.path], parentKey: 'up', iconProperty: 'icon', iconRules: [],
+            includedFolders: [], includedTags: [], excludedFolders: [], excludedTags: [],
+        },
+        groups,
+        queries: { get: () => ({ paths }) },
+        metadataSignature: () => '',
+        store: { roots: [], reveal() {} },
+        searchCache: new Map(),
+    };
+    const refresh = () => viewModule.exports.NoteTreeView.prototype.refreshTrees.call(view);
+    refresh();
+    assert.deepEqual(view.store.roots.find((root) => root.group.id === 'group').children.map((node) => node.file.path), ['image.png']);
+    assert.deepEqual(view.store.roots.find((root) => root.group.id === 'shortcuts').children.map((node) => node.file.path), ['image.png']);
+    paths = new Set();
+    refresh();
+    assert.equal(view.store.roots.find((root) => root.group.id === 'group').children.length, 0);
+    assert.deepEqual(view.store.roots.find((root) => root.group.id === 'shortcuts').children.map((node) => node.file.path), ['image.png']);
 });

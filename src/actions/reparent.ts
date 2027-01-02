@@ -22,8 +22,9 @@ export const reparentNotesAction: ActionDef = {
 
     applies(selection: Selection) {
         return (
-            selection.kind === UiTarget.Note ||
-            (selection.kind === UiTarget.Notes && selection.notes.length > 0)
+            (selection.kind === UiTarget.Note && selection.note.file.extension === 'md') ||
+            (selection.kind === UiTarget.Notes && selection.notes.length > 0 &&
+                selection.notes.every((note) => note.file.extension === 'md'))
         );
     },
 
@@ -87,6 +88,8 @@ export function canDrop(
     target: TFile,
     add: boolean,
 ): boolean {
+    if (target.extension !== 'md' || candidates.some((candidate) => candidate.file.extension !== 'md'))
+        return false;
     for (const candidate of candidates) {
         let note = candidate.file
         let parent = candidate.parent

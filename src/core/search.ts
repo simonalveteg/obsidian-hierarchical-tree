@@ -133,7 +133,7 @@ export function matchesSearchQuery(
     query: ParsedSearchQuery,
 ): boolean {
     const lowerContent = content.toLocaleLowerCase();
-    const basename = file.basename.toLocaleLowerCase();
+    const basename = (file.extension === 'md' ? file.basename : file.name).toLocaleLowerCase();
     const cache = app.metadataCache.getFileCache(file);
 
     const matchesClause = (clause: SearchClause): boolean => {

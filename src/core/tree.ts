@@ -21,7 +21,9 @@ export type TreeNode =
       };
 
 export function nodeLabel(node: TreeNode): string {
-    return node.kind === 'group' ? node.group.label : node.file.basename;
+    return node.kind === 'group'
+        ? node.group.label
+        : node.file.extension === 'md' ? node.file.basename : node.file.name;
 }
 
 export function nodeFile(node: TreeNode): TFile | null {
@@ -156,6 +158,7 @@ export function buildRoots(
     groups: GroupSet,
     allFiles: TFile[] = files,
     allOrphanPathsOverride?: ReadonlySet<string>,
+    additionalFiles?: { visible: TFile[]; all: TFile[] },
 ): TreeNode[] {
     const { shortcuts, vault, custom } = groups;
     const pinnedPaths = new Set(groups.pinnedPaths);
@@ -165,7 +168,7 @@ export function buildRoots(
             buildShortcutsRoot(
                 shortcuts,
                 groups.shortcutPaths,
-                allFiles,
+                additionalFiles ? [...allFiles, ...additionalFiles.all] : allFiles,
                 parentIndex,
                 icons,
                 pinnedPaths,
@@ -200,7 +203,9 @@ export function buildRoots(
             icon: vault.icon,
         });
     for (const group of custom) {
-        const groupFiles = group.ignoreGlobalFilters ? allFiles : files;
+        const groupFiles = group.ignoreGlobalFilters
+            ? [...allFiles, ...(additionalFiles?.all ?? [])]
+            : [...files, ...(additionalFiles?.visible ?? [])];
         const orphanPaths = group.ignoreGlobalFilters ? allOrphanPaths : visibleOrphanPaths;
         const matchingFiles = groupFiles.filter((file) => group.filter(file, app, orphanPaths));
         const includedPaths = groupIncludedPaths(

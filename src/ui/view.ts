@@ -455,6 +455,8 @@ export class NoteTreeView extends ItemView {
         this.registerEvent(
             this.app.vault.on('modify', (file) => {
                 if (!(file instanceof TFile)) return;
+                if (file.extension !== 'md' && this.signatures.has(file.path))
+                    this.rebuild();
                 this.searchCache.delete(file.path);
                 this.invalidateSearch();
                 this.scheduleSearch();
@@ -629,6 +631,18 @@ export class NoteTreeView extends ItemView {
 
     private refreshTrees() {
         const files = this.app.vault.getMarkdownFiles();
+        const additionalPaths = new Set(this.settings.shortcuts);
+        for (const group of this.groups.custom) {
+            for (const path of this.queries.get(`group:${group.id}`)?.paths ?? [])
+                additionalPaths.add(path);
+        }
+        const additionalFiles: TFile[] = [];
+        for (const path of additionalPaths) {
+            const file = this.app.vault.getAbstractFileByPath(path);
+            if (file instanceof TFile && file.extension !== 'md')
+                additionalFiles.push(file);
+        }
+        const allFiles = [...files, ...additionalFiles];
         this.parentIndex = buildParentIndex(
             this.app,
             files,
@@ -636,26 +650,26 @@ export class NoteTreeView extends ItemView {
         );
         const orphanPaths = findOrphanPaths(files, this.parentIndex);
         const icons = new Map(
-            files.map((file) => [
+            allFiles.map((file) => [
                 file.path,
                 frontmatterIcon(this.app, file, this.settings.iconProperty) ??
                 resolveRuleIcon(file, this.settings.iconRules, this.queries),
             ]),
         );
         this.signatures = new Map(
-            files.map((file) => [file.path, this.metadataSignature(file)]),
+            allFiles.map((file) => [file.path, this.metadataSignature(file)]),
         );
-        const visibleFiles = files.filter(
-            (file) =>
-                !isNoteHidden(
-                    this.app,
-                    file,
-                    this.settings.includedFolders,
-                    this.settings.includedTags,
-                    this.settings.excludedFolders,
-                    this.settings.excludedTags,
-                ),
-        );
+        const visible = (file: TFile) =>
+            !isNoteHidden(
+                this.app,
+                file,
+                this.settings.includedFolders,
+                this.settings.includedTags,
+                this.settings.excludedFolders,
+                this.settings.excludedTags,
+            );
+        const visibleFiles = files.filter(visible);
+        const visibleAdditionalFiles = additionalFiles.filter(visible);
         this.store.roots = buildRoots(
             this.app,
             visibleFiles,
@@ -664,6 +678,7 @@ export class NoteTreeView extends ItemView {
             this.groups,
             files,
             orphanPaths,
+            { visible: visibleAdditionalFiles, all: additionalFiles },
         );
         const currentPaths = new Set(
             this.store.roots.flatMap(collectFiles).map((file) => file.path),
@@ -820,7 +835,7 @@ export class NoteTreeView extends ItemView {
             while (requestId === this.searchRequestId) {
                 const file = files[nextIndex++];
                 if (!file) return;
-                const basename = file.basename.toLocaleLowerCase();
+                const basename = (file.extension === 'md' ? file.basename : file.name).toLocaleLowerCase();
                 if (!parsedQuery) {
                     const titleIndex = basename.indexOf(query);
                     if (titleIndex >= 0) {
@@ -831,6 +846,7 @@ export class NoteTreeView extends ItemView {
                 let content = this.searchCache.get(file.path);
                 if (
                     content === undefined &&
+                    file.extension === 'md' &&
                     (!parsedQuery || searchQueryNeedsContent(parsedQuery))
                 ) {
                     try {
