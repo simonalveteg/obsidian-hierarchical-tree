@@ -1097,6 +1097,43 @@ button.note-tree-action-notice-view {
     gap: var(--size-4-2);
 }
 
+.note-tree-export-review {
+    max-height: min(65vh, 600px);
+    overflow: auto;
+}
+
+.note-tree-export-tree {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.note-tree-export-tree .note-tree-export-tree {
+    padding-inline-start: var(--size-4-5);
+}
+
+.note-tree-export-attachment-icon {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-muted);
+}
+
+.note-tree-export-attachment-icon svg {
+    width: var(--icon-s);
+    height: var(--icon-s);
+}
+
+.note-tree-export-review .note-tree-selection-label.is-disabled {
+    cursor: not-allowed;
+}
+
+.note-tree-export-review .note-tree-selection-label input:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
 .note-tree-action-count {
     color: var(--text-muted);
 }
